@@ -585,6 +585,18 @@ function _measureSegments(trace, boundaries, maxSegmentLength = 0.5) {
                 }
             }
             if (!endPoint) break;
+            // Atspindžio guard zonos užmaskuoja trasos taškus (ilgam impulsui - net
+            // šimtus metrų), todėl pirmas taškas >= segEnd gali būti toli už ruožo ribos
+            // (pvz. už linijos galo, jau triukšme) - regresija per tokį tarpą duodavo
+            // klaidingą "katastrofišką" slopinimą paskutiniame ruože. Tarpo nepersokame:
+            // ruožą baigiame paskutiniu tašku, esančiu ne toliau už ribą.
+            if (endPoint.x > end + 0.02) {
+                endPoint = null;
+                for (let k = trace.length - 1; k >= 0; k--) {
+                    if (trace[k].x <= end) { endPoint = trace[k]; break; }
+                }
+                if (!endPoint) break;
+            }
             if (endPoint.x - start < 0.03) break;
             const pts = trace.filter(p => p.x >= start && p.x <= endPoint.x);
             if (pts.length < 3) break;
