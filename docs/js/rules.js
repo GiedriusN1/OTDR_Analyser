@@ -35,6 +35,9 @@ export const RULES = {
         strong_refl_mult: 1.5,
         min_km: 0.02,
     },
+    // Atspindžio smailės prisotinimas: plokščia viršūnė (≥ 1 impulso ilgio),
+    // aukšta virš fono. Tada rodomas atspindys yra tik apatinė riba.
+    saturation: { min_amp_db: 6, min_plateau_pulse_ratio: 1.0, flat_tol_db: 0.03 },
     splice: { critical: 0.50, warn: 0.20, typical: 0.05 },
     connector: { critical: 1.00, warn: 0.50 },
     reflection: { critical: -40, warn: -50 },

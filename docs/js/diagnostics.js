@@ -1,5 +1,5 @@
 import { RULES } from './rules.js';
-import { effectiveOrlWarn, eventLossReliability } from './event-quality.js';
+import { effectiveOrlWarn, eventLossReliability, detectSaturation } from './event-quality.js';
 import { state } from './state.js';
 import { t, isArtificial1kmEvent, apply1kmCorrection, formatWavelength, getClosestStandardWavelength, detectLaunchArtifactEnd } from './utils.js';
 import { detectNoiseOnset } from './advanced-diagnostics.js';
@@ -1181,6 +1181,17 @@ export function diagnoseSingle(sor) {
                     rec: cleanReflection ? t('rec_conn_loss_clean') : t('rec_conn_loss_dirty'),
                     // Ribinis atvejis (vos viršija įspėjimo ribą) baudžiamas mažiau
                     weight: critical ? 1 : Math.max(0.4, Math.min(1, (loss - RULES.connector.warn) / (RULES.connector.critical - RULES.connector.warn)))
+                });
+            }
+            // Prisotintas atspindys (plokščia smailės viršūnė) - rodomas atspindys tik apatinė riba
+            const sat = detectSaturation(ev, sor.trace, sor.pulse_width, sor.ior);
+            if (sat) {
+                diags.push({
+                    sev: 'info',
+                    category: t('diag_saturation') + ' @ ' + d.toFixed(3) + ' ' + t('unit_km'),
+                    msg: t('diag_saturation_msg', { dist: d.toFixed(3), len: Math.round(sat.plateauKm * 1000), amp: sat.ampDb.toFixed(1), refl: refl.toFixed(1) }),
+                    rec: t('rec_saturation'),
+                    weight: 0
                 });
             }
             // Galimas nutrū�imas – tik paskutiniame evente

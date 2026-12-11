@@ -72,3 +72,36 @@ export function eventLossReliability(ev, events, pulseNs, ior) {
     }
     return { reliable: !reason, reason, gapKm: gap, adzKm: needed };
 }
+
+/**
+ * Prisotintas (nupjautas) atspindžio pikas: aukšta smailė su plokščia viršūne,
+ * ne trumpesne už impulsą. Tada OTDR rodomas atspindys yra tik apatinė riba.
+ * @returns {{plateauKm:number, ampDb:number}|null}
+ */
+export function detectSaturation(ev, trace, pulseNs, ior) {
+    const sat = RULES.saturation;
+    if (!trace || trace.length < 20 || !(pulseNs > 0)) return null;
+    const pulseKm = pulseLengthKm(pulseNs, ior);
+    const lo = ev.distance - 0.02;
+    const hi = ev.distance + Math.max(0.05, 6 * pulseKm);
+    const win = [];
+    let bgSum = 0, bgN = 0;
+    for (const p of trace) {
+        if (p.x > hi) break;
+        if (p.x >= lo) win.push(p);
+        else if (p.x >= ev.distance - 0.25 && p.x <= ev.distance - 0.08) { bgSum += p.y; bgN++; }
+    }
+    if (win.length < 5 || !bgN) return null;
+    let peakIdx = 0;
+    for (let i = 1; i < win.length; i++) if (win[i].y > win[peakIdx].y) peakIdx = i;
+    const peak = win[peakIdx].y;
+    const amp = peak - bgSum / bgN;
+    if (amp < sat.min_amp_db) return null;
+    let n = 1;
+    for (let k = peakIdx + 1; k < win.length && peak - win[k].y <= sat.flat_tol_db; k++) n++;
+    for (let k = peakIdx - 1; k >= 0 && peak - win[k].y <= sat.flat_tol_db; k--) n++;
+    const spacing = (win[win.length - 1].x - win[0].x) / (win.length - 1);
+    const plateauKm = n * spacing;
+    if (plateauKm < sat.min_plateau_pulse_ratio * pulseKm) return null;
+    return { plateauKm, ampDb: amp };
+}
