@@ -1327,9 +1327,26 @@ export function diagnoseCrossWl(byWl) {
         for (const ev1550 of evs1550) {
             if (ev1550.distance < dzEndKm) continue;
             if (Math.abs(ev1550.loss) < cmp.event_loss_threshold) continue;
+            // Gainer'is (neigiamas nuostolis) NĖRA lenkimas: tai skirtingų skaidulų
+            // suvirinimo (MFD / backscatter skirtumo) artefaktas - tikrą nuostolį duoda
+            // tik matavimas iš abiejų galų. Todėl makrolenkimo išvados čia nedarome;
+            // pats gainer'is pranešamas diagnoseSingle (su rekomendacija matuoti iš kito galo).
+            if (ev1550.loss <= RULES.gain_artifact.threshold) continue;
             const ev1310 = evs1310.find(e => Math.abs(e.distance - ev1550.distance) < cmp.event_distance_tolerance);
-            const loss1310 = ev1310 ? Math.abs(ev1310.loss) : 0;
-            const loss1550 = Math.abs(ev1550.loss);
+            if (ev1310 && ev1310.loss <= RULES.gain_artifact.threshold) {
+                // 1550 nm turi nuostolį, o 1310 nm ties ta pačia vieta rodo gainer'į: santykio
+                // (lenkimo požymio) patikimai nustatyti negalima.
+                diags.push({
+                    sev: 'info',
+                    category: t('diag_gainer') + ' @ ' + ev1550.distance.toFixed(3) + ' ' + t('unit_km'),
+                    msg: t('diag_macrobend_gainer_skip', { dist: ev1550.distance.toFixed(3), loss1550: ev1550.loss.toFixed(3), loss1310: ev1310.loss.toFixed(3) }),
+                    rec: t('rec_bidirectional'),
+                    weight: 0
+                });
+                continue;
+            }
+            const loss1310 = ev1310 ? Math.max(0, ev1310.loss) : 0;
+            const loss1550 = ev1550.loss;
             const ratio = loss1310 > 0.01 ? loss1550 / loss1310 : 99;
 
             if (!ev1310 || loss1310 < 0.05) {
