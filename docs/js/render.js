@@ -211,6 +211,8 @@ export function renderOverview(ok, wls) {
     const warn = allD.filter(d => d.sev === 'warning').length;
     const avgScore = state.diagnostics.reduce((s, g) => s + g.score, 0) / Math.max(state.diagnostics.length, 1);
     const grade = RULES.quality_score.grades.find(g => avgScore >= g.min);
+    const qualityFail = avgScore < RULES.quality_score.fail_below;
+    const CROSS_SVG = '<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" style="margin-right:7px;flex-shrink:0"><path d="M4 4L20 20M20 4L4 20" fill="none" stroke="var(--red)" stroke-width="5" stroke-linecap="round"/></svg>';
 
     const avgLengthKm = state.diagnostics.reduce((s, g) => s + (g.lengthKm || 0), 0) / Math.max(state.diagnostics.length, 1);
 
@@ -221,7 +223,7 @@ export function renderOverview(ok, wls) {
         '<div class="mc"><div class="lbl" title="Visų įkeltų failų bendro (ne dB/km) nuostolio vidurkis">Bendras nuostolis (vid.)' + (ok.some(p => p.total_loss_covers_full_line === false) ? ' <span title="' + t('label_calculated_loss_hint') + '" style="cursor:help">✱</span>' : '') + '</div><div class="val">' + (ok.reduce((s, p) => s + effectiveTotalLoss(p), 0) / ok.length).toFixed(2) + '<span class="unit"> ' + t('unit_dB') + '</span></div></div>' +
         '<div class="mc red"><div class="lbl">' + t('metrics_critical') + '</div><div class="val">' + crit + '</div></div>' +
         '<div class="mc orange"><div class="lbl">' + t('metrics_warnings') + '</div><div class="val">' + warn + '</div></div>' +
-        '<div class="mc" style="border-color:' + (grade?.color || '#888') + '33"><div class="lbl" title="Linijos/kabelio kokybė pagal rastus defektus - skiriasi nuo Matavimo kokybės žemiau">Linijos kokybė</div><div class="val" style="color:' + (grade?.color || '#888') + ';font-size:14px">' + Math.round(avgScore) + ' <span class="unit">/100</span></div></div>';
+        '<div class="mc" style="border-color:' + (qualityFail ? 'var(--red)' : (grade?.color || '#888') + '33') + '"' + (qualityFail ? ' title="' + escapeHtml(t('quality_fail_banner')) + '"' : '') + '><div class="lbl" title="Linijos/kabelio kokybė pagal rastus defektus - skiriasi nuo Matavimo kokybės žemiau">' + t('metrics_line_quality') + '</div><div class="val" style="color:' + (grade?.color || '#888') + ';font-size:26px;font-weight:700;line-height:1.1;display:flex;align-items:center">' + (qualityFail ? CROSS_SVG : '') + Math.round(avgScore) + '&nbsp;<span class="unit">/100</span></div></div>';
 
 	const sevO = { critical: 0, warning: 1, info: 2 };
 	const criticals = allD.filter(d => d.sev === 'critical');

@@ -85,6 +85,9 @@ export const RULES = {
     },
     quality_score: {
         deductions: { critical: 40, warning: 20, info: 0 },
+        // Žemiau šio linijos kokybės balo rodomas raudonas kryžius (Apžvalga, PDF)
+        // ir pranešimas "linijos parametrai neatitinka reikalavimų" (= grade "Bloga")
+        fail_below: 50,
         grades: [
             { min: 90, label_lt: 'Puiki', label_en: 'Excellent', color: '#00d4aa' },
             { min: 70, label_lt: 'Gera', label_en: 'Good', color: '#4f8ef7' },

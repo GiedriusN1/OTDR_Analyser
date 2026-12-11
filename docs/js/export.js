@@ -286,6 +286,25 @@ export async function exportPdf() {
     doc.setFont(tableFont, 'normal');
     doc.text(t('label_generated') + ': ' + new Date().toLocaleString('lt-LT') + ' | ITU-T G.652D / IEC 61280-4-1', 14, 22);
 
+    // Riebus raudonas kryžius + linijos kokybės balas, jei žemiau ribos (kaip Apžvalgoje)
+    const lineGroups = state.diagnostics || [];
+    if (lineGroups.length) {
+        const avgScore = lineGroups.reduce((s, g) => s + g.score, 0) / lineGroups.length;
+        if (avgScore < RULES.quality_score.fail_below) {
+            const label = (t('metrics_line_quality') + ': ' + Math.round(avgScore) + '/100').toLocaleUpperCase(getLang() === 'en' ? 'en-US' : 'lt-LT');
+            doc.setTextColor(190, 30, 30);
+            doc.setFontSize(14);
+            doc.setFont(tableFont, 'bold');
+            const crossX = 289 - doc.getTextWidth(label) - 12;
+            doc.setDrawColor(190, 30, 30);
+            doc.setLineWidth(1.6);
+            doc.setLineCap('round');
+            doc.line(crossX, 9, crossX + 8, 17);
+            doc.line(crossX + 8, 9, crossX, 17);
+            doc.text(label, 289, 15.5, { align: 'right' });
+        }
+    }
+
     // Puslapio plotis (landscape A4) = 297mm. Paraštės 8+8=16mm -> turinio plotis 281mm.
     doc.autoTable({
         startY: 27,
@@ -732,6 +751,16 @@ export async function exportFolderSummaryPdf() {
     doc.setFont(tableFont, 'normal');
     doc.text(t('label_generated') + ': ' + new Date().toLocaleString(locale) + ' | ' + groups.length + ' ' + t('folder_pdf_lines_count'), 14, 22);
 
+    const failBelow = RULES.quality_score.fail_below;
+    const failCount = groups.filter(g => g.score < failBelow).length;
+    if (failCount) {
+        const banner = t('quality_fail_banner').toLocaleUpperCase(locale) + (groups.length > 1 ? ' (' + failCount + '/' + groups.length + ')' : '');
+        doc.setTextColor(190, 30, 30);
+        doc.setFontSize(13);
+        doc.setFont(tableFont, 'bold');
+        doc.text(banner, 289, 15, { align: 'right' });
+    }
+
     const varyingInfo = detectVaryingFiberInfo(groups.map(g => g.group));
     const sorted = groups.slice().sort((a, b) => compareLinesForSummary(a, b, varyingInfo));
 
@@ -796,7 +825,7 @@ export async function exportFolderSummaryPdf() {
             }
             row.push(...wlCells);
             if (wi === 0) {
-                row.push({ content: g.score + '% ' + gradeLabel, rowSpan: n });
+                row.push({ content: (g.score < failBelow ? 'X ' : '') + g.score + '% ' + gradeLabel, rowSpan: n });
                 if (!mergedQuality) row.push({ content: qualityNotes[i], rowSpan: n });
                 row.push({ content: issuesText, rowSpan: n });
             }
@@ -846,9 +875,9 @@ export async function exportFolderSummaryPdf() {
         columnStyles,
         didParseCell: (dt) => {
             if (dt.column.index === 6 && dt.row.section === 'body') {
-                const scoreNum = parseInt((dt.cell.text || [])[0], 10);
+                const scoreNum = parseInt(((dt.cell.text || [])[0] || '').replace(/^X\s+/, ''), 10);
                 if (!isNaN(scoreNum)) {
-                    if (scoreNum < 50) dt.cell.styles.textColor = [190, 30, 30];
+                    if (scoreNum < failBelow) { dt.cell.styles.textColor = [190, 30, 30]; dt.cell.styles.fontStyle = 'bold'; }
                     else if (scoreNum < 70) dt.cell.styles.textColor = [170, 110, 0];
                     else dt.cell.styles.textColor = [0, 130, 100];
                 }
