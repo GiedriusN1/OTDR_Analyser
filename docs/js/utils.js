@@ -201,10 +201,32 @@ export function apply1kmCorrection(sors) {
 }
 */
 
+// Dirbtinės (launch) ritės ilgis niekada nebūna lygiai 1000 m (realiuose failuose
+// jungtis ties 0.999-1.030 km). Ritės pabaigą nustatome iš PIRMO matomo atspindžio
+// 0.95-1.10 km ruože - tai jungtis tarp ritės ir tikros linijos. Jei tokio nėra
+// (jungtis be atspindžio / nepastebėta) - grįžtame prie nominalaus 1.0 km.
+const LAUNCH_LINE_NOMINAL_KM = 1.0;
+const LAUNCH_LINE_WINDOW_KM = [0.95, 1.10];
+const LAUNCH_LINE_MIN_REFL_DB = -55; // silpnesnis atspindys nelaikomas ritės pabaiga
+
+export function detectLaunchLineEndKm(sor) {
+    const cands = (sor.events || [])
+        .filter(ev => typeof ev.originalDistance === 'number'
+            && ev.originalDistance >= LAUNCH_LINE_WINDOW_KM[0]
+            && ev.originalDistance <= LAUNCH_LINE_WINDOW_KM[1]
+            && ev.refl && ev.refl > LAUNCH_LINE_MIN_REFL_DB)
+        .sort((a, b) => a.originalDistance - b.originalDistance);
+    return cands.length
+        ? { km: cands[0].originalDistance, detected: true }
+        : { km: LAUNCH_LINE_NOMINAL_KM, detected: false };
+}
+
 // pataisyta
 export function apply1kmCorrection(sors) {
     if (!state.has1kmLine) return sors;
     return sors.map(sor => {
+        const launch = detectLaunchLineEndKm(sor);
+        const offsetKm = launch.km;
         // Pašaliname eventus IR trasos taškus, kurie fiziškai yra pačioje
         // dirbtinėje 1km linijoje (originalDistance < 1.0) - jie nepriklauso
         // tikrai matuojamai linijai. Anksčiau tokie buvo tik apkarpomi iki
@@ -219,25 +241,32 @@ export function apply1kmCorrection(sors) {
         // griežta (praktiškai lygybės) 1.0 km riba tokį eventą klaidingai
         // laikydavo "vis dar ritės viduje" ir jį PAŠALINDAVO - o tai kaip tik
         // svarbiausias eventas: pati jungtis tarp ritės ir tikros linijos.
+        //
+        // Kai ritės pabaiga aptikta pagal atspindį (offsetKm = tikroji jungties
+        // vieta), jungties eventas yra TIKSLIAI ties offsetKm, todėl pakanka
+        // minimalios tolerancijos; jis lieka kaip linijos pradžios (0 km) eventas.
+        // Antraip (nominalus 1.0 km) naudojame senąją 0.03 km toleranciją.
         const BOUNDARY_TOLERANCE_KM = 0.03;
+        const tolKm = launch.detected ? 0.002 : BOUNDARY_TOLERANCE_KM;
         const correctedEvents = sor.events
-            .filter(ev => ev.originalDistance >= 1.0 - BOUNDARY_TOLERANCE_KM - 1e-6)
+            .filter(ev => ev.originalDistance >= offsetKm - tolKm - 1e-6)
             .map(ev => ({
                 ...ev,
-                distance: Math.max(0, parseFloat((ev.originalDistance - 1.0).toFixed(4)))
+                distance: Math.max(0, parseFloat((ev.originalDistance - offsetKm).toFixed(4)))
             }));
         const correctedTrace = sor.trace
-            .filter(pt => pt.x >= 1.0 - 1e-6)
+            .filter(pt => pt.x >= offsetKm - 1e-6)
             .map(pt => ({
                 ...pt,
-                x: parseFloat((pt.x - 1.0).toFixed(4))
+                x: parseFloat((pt.x - offsetKm).toFixed(4))
             }));
-        const correctedRange = Math.max(0, sor.range_km - 1.0);
+        const correctedRange = Math.max(0, sor.range_km - offsetKm);
         return {
             ...sor,
             events: correctedEvents,
             trace: correctedTrace,
-            range_km: correctedRange
+            range_km: correctedRange,
+            launch_line_km: offsetKm
         };
     });
 }

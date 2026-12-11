@@ -1022,6 +1022,30 @@ export function diagnoseSingle(sor) {
         // buvo praleidžiamas be jokios patikros).
         if (ev.distance < 0.001) {
             const refl0 = ev.refl || 0;
+            // Dirbtinės (launch) ritės režimas: čia 0 km yra jungtis tarp ritės ir
+            // tiriamos linijos (originalDistance ~1 km), o NE OTDR prievadas -
+            // pranešame tikslią vietą ir tikriname ir jos nuostolį (jungties riba).
+            const isLaunchLineJunction = state.has1kmLine && typeof ev.originalDistance === 'number' && ev.originalDistance > 0.5;
+            if (isLaunchLineJunction) {
+                const jLoss = Math.abs(ev.loss || 0);
+                const where = ' (ritės pabaiga ties ' + ev.originalDistance.toFixed(3) + ' km)';
+                if (jLoss > RULES.connector.critical || refl0 > RULES.reflection.critical) {
+                    diags.push({
+                        sev: 'critical',
+                        category: '🔌 Dirbtinės linijos jungtis' + where,
+                        msg: 'Jungtis tarp dirbtinės (launch) linijos ir tiriamos linijos: nuostolis ' + jLoss.toFixed(2) + ' dB, atspindys ' + refl0.toFixed(1) + ' dB' + (jLoss > RULES.connector.critical ? ' (nuostolio riba ' + RULES.connector.critical + ' dB)' : '') + (refl0 > RULES.reflection.critical ? ' (atspindžio riba ' + RULES.reflection.critical + ' dB)' : '') + '.',
+                        rec: 'Nuvalyti ir apžiūrėti mikroskopu dirbtinės linijos ir tiriamos linijos (ODF) jungtis.'
+                    });
+                } else if (jLoss > RULES.connector.warn || refl0 > RULES.reflection.warn) {
+                    diags.push({
+                        sev: 'warning',
+                        category: '🔌 Dirbtinės linijos jungtis' + where,
+                        msg: 'Jungtis tarp dirbtinės (launch) linijos ir tiriamos linijos: nuostolis ' + jLoss.toFixed(2) + ' dB, atspindys ' + refl0.toFixed(1) + ' dB viršija normos ribą.',
+                        rec: 'Nuvalyti dirbtinės linijos ir tiriamos linijos (ODF) jungtis.'
+                    });
+                }
+                continue;
+            }
             if (refl0 > RULES.reflection.critical) {
                 diags.push({
                     sev: 'critical',
