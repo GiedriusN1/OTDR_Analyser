@@ -1013,7 +1013,23 @@ export function diagnoseSingle(sor) {
     // Reikšmė VIS TIEK rodoma (informaciškai), bet sev='info' - balo NEATima
     // (žr. RULES.quality_score.deductions.info = 0).
     const orlWarn = orlModel.warn;
-    if (state.ignoreOrl && orl > 0 && orl < orlWarn) {
+    // Jei prastą ORL daugiausia lemia PATS OTDR prievado / pirmo patch kabelio atspindys (jo galia
+    // sudaro >= pusę visos grįžtančios galios: refl0 + ORL >= -3 dB), tai matavimo sąrankos, o ne
+    // linijos problema - ORL balo neatima, rodoma tik kaip pastaba apie nekokybišką OTDR pajungimą.
+    // (Dirbtinės ritės atveju 0 km yra ritės jungtis, o ne OTDR prievadas - ten netaikoma.)
+    const _firstEv = !state.has1kmLine && (sor.events || [])[0];
+    const _firstRefl = _firstEv && _firstEv.distance < 0.001 && typeof _firstEv.refl === 'number' && _firstEv.refl < 0 ? _firstEv.refl : null;
+    const orlFromOtdrPort = _firstRefl !== null && _firstRefl > RULES.reflection.warn && orl > 0 && orl < orlWarn
+        && (_firstRefl + orl) >= -3;
+    if (orlFromOtdrPort) {
+        diags.push({
+            sev: 'info',
+            category: t('diag_orl') + ' ' + formatWavelength(sor.wavelength) + 'nm',
+            msg: t('diag_orl_otdr_port', { orl: orl.toFixed(2), refl: _firstRefl.toFixed(1) }),
+            rec: t('rec_clean_otdr_port'),
+            weight: 0
+        });
+    } else if (state.ignoreOrl && orl > 0 && orl < orlWarn) {
         diags.push({
             sev: 'info',
             category: t('diag_orl') + ' ' + formatWavelength(sor.wavelength) + 'nm',
