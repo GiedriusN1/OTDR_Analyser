@@ -189,7 +189,7 @@ export const translations = {
         edu_bend_title: '📐 Kodėl 1550 nm > 1310 nm rodo lenkimą?',
         edu_bend_body: 'G.652 skaiduloje normalus santykis: 1550 nm slopinimas <b>mažesnis</b> nei 1310 nm. Ilgesnis bangos ilgis jautresnis makrolenkimams. Jei 1550 nm didesnis — kabelis sulenktas. Min. lenkimo spindulys: 30 mm. Tikrinti: movos, šuliniai, įvadai.',
         edu_bend_point_title: '💍 Event matomas tik 1550 nm',
-        edu_bend_point_body: 'Kai nuostolis ryškus 1550 nm but barely nematomas 1310 nm — taškinėj lenkimo vieta movoje arba kabelio eigoje. 1310 nm tolerantiškesnis geometriniams trukdžiams. Reikia atidaryti movą ties nurodytu atstumu.',
+        edu_bend_point_body: 'Kai nuostolis ryškus 1550 nm bet beveik nematomas 1310 nm — taškinėj lenkimo vieta movoje arba kabelio eigoje. 1310 nm tolerantiškesnis geometriniams trukdžiams. Reikia atidaryti movą ties nurodytu atstumu.',
         edu_water_title: '💧 Vandens smailė (1383 nm)',
         edu_water_body: 'Padidėjęs slopinimas 1383 nm — OH jonų priemaišos stikle. G.652.A/B skaidula netinkama WDM. Sprendimas: keisti į G.652D.',
         edu_ok_title: '✅ Bangų ilgių santykis normalus',

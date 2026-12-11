@@ -1506,7 +1506,10 @@ export function diagnoseAll(sors) {
         groups[groupKey][s.wavelength] = s;
     });
 
-    return Object.entries(groups).map(([groupKey, byWl]) => {
+    // Natūrali tvarka (F1, F2, F10, ..., ne F1, F10, F2): katalogas, tada failo šaknis,
+    // skaičiai lyginami kaip skaičiai.
+    const naturalOrder = (a, b) => a.localeCompare(b, 'lt', { numeric: true, sensitivity: 'base' });
+    return Object.entries(groups).sort(([a], [b]) => naturalOrder(a, b)).map(([groupKey, byWl]) => {
         const group = groupLabels[groupKey];
         const crossWl = diagnoseCrossWl(byWl);
         const perFile = Object.fromEntries(

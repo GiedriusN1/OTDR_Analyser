@@ -172,7 +172,8 @@ function handleFiles(fileList) {
     }
     const existing = new Set(state.files.map(f => f.name + f.size));
     const newFiles = sorFiles.filter(f => !existing.has(f.name + f.size));
-    state.files = [...state.files, ...newFiles];
+    state.files = [...state.files, ...newFiles].sort((a, b) =>
+        (a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name, 'lt', { numeric: true, sensitivity: 'base' }));
     if (!state.notesFiles) state.notesFiles = [];
     state.notesFiles = [...state.notesFiles, ...notesFiles];
     const skipped = sorFiles.length - newFiles.length;
