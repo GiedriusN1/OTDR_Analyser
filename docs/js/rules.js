@@ -48,6 +48,9 @@ export const RULES = {
         keywords: ['wdm', 'mux', 'oadm', 'roadm', 'cwdm', 'dwdm', 'multiplex', 'splitter', 'coupler', 'tap'],
     },
     gain_artifact: { threshold: -0.10 },
+    // Prietaiso deklaruoto galo ('E') tikrinimas: ar už jo trasoje tęsiasi signalas iki skardžio
+    // (žr. event-quality.js findSignalBeyondDeclaredEnd). Tik informacinis pranešimas.
+    declared_end: { min_signal_db: 6, floor_margin_db: 2, min_distance_km: 1.5, noise_tail_km: 0.4, echo_tol_km: 0.15 },
     // Ghost (dviguba atspindžio aidas) atpažinimas: žr. isGhostEvent (diagnostics.js).
     ghost: {
         max_loss_db: 0.2,          // ghost'as nesukuria nuostolio (trasa po jo nenukrenta)

@@ -1,5 +1,5 @@
 import { RULES } from './rules.js';
-import { effectiveOrlWarn, eventLossReliability, detectSaturation } from './event-quality.js';
+import { effectiveOrlWarn, eventLossReliability, detectSaturation, findSignalBeyondDeclaredEnd } from './event-quality.js';
 import { state } from './state.js';
 import { t, isArtificial1kmEvent, apply1kmCorrection, formatWavelength, getClosestStandardWavelength, detectLaunchArtifactEnd } from './utils.js';
 import { detectNoiseOnset } from './advanced-diagnostics.js';
@@ -812,9 +812,15 @@ export function diagnoseSingle(sor) {
     // triukšmą už trasos "galo" (žr. detectNoiseOnset() advanced-diagnostics.js,
     // kuri šitą tašką patikimai randa, bet anksčiau buvo naudojama TIK
     // atskiram informaciniam pranešimui, ne segmentų apkarpymui). ──
+    // Už PRIETAISO deklaruoto ATSPINDINČIO galo (stiprus Frenelio atspindys = fizinis galas)
+    // matomas tik dvigubo atspindžio aidas ir triukšmas - jo "nepatikimumo pradžia" nieko
+    // nereiškia ir negali būti rodoma kaip linijos problema (F1 Nemuno: galas 8.37 km sutampa
+    // su GIS ilgiu, o triukšmo pradžia aide ties 16.6 km).
+    const _declEnd = (sor.events || []).find(e => e.typeStr && e.typeStr.length > 1 && e.typeStr[1] === 'E');
+    const _endIsReflective = !!_declEnd && typeof _declEnd.refl === 'number' && _declEnd.refl !== 0 && _declEnd.refl > -40;
     if (typeof sor.unreliable_from_km !== 'number') {
         const onset = detectNoiseOnset(sor);
-        if (onset) sor.unreliable_from_km = onset.x;
+        if (onset && !(_endIsReflective && onset.x > _declEnd.distance + 0.3)) sor.unreliable_from_km = onset.x;
     }
 
     // Ar trasa "virsta triukšmu" TIKSLIAI ten, kur prietaisas deklaravo tikrą
@@ -861,10 +867,18 @@ export function diagnoseSingle(sor) {
     // (normalu). Jei total_loss sustoja PRIEŠ paskutinį įvykį - tai reiškia,
     // kad prietaiso suvestinė "pasidavė" anksčiau nei jo paties paskutinis
     // aptiktas įvykis - tikras anomalijos požymis (patvirtinta su det_1_port4.sor).
-    if (typeof sor.total_loss_end_km === 'number' && sor.events && sor.events.length) {
+    // total_loss_end_km yra prietaiso (prievado) ašyje: 'absolute' ritės režime event'ai pastumti
+    // per ritės ilgį, 'relative' režime prietaisas jau skaičiavo nuo ritės galo.
+    const _tlEnd = (typeof sor.total_loss_end_km === 'number')
+        ? sor.total_loss_end_km - (sor.launch_line_mode === 'relative' ? 0 : (sor.launch_line_km || 0))
+        : null;
+    // Jei prietaiso suvestinė baigiasi PRIE deklaruoto atspindinčio galo, o vėlesni event'ai - tik
+    // aido ghost'ai, tai ne anomalija (žr. aukščiau), net jei paskutinis event'as toli už jo.
+    const _tlMatchesReflectiveEnd = _endIsReflective && _tlEnd !== null && Math.abs(_tlEnd - _declEnd.distance) <= 0.05;
+    if (_tlEnd !== null && !_tlMatchesReflectiveEnd && sor.events && sor.events.length) {
         const lastEventDist = Math.max(...sor.events.map(e => e.distance));
-        const gapKm = lastEventDist - sor.total_loss_end_km;
-        if (lastEventDist > 0 && gapKm > 0.5 && (sor.total_loss_end_km / lastEventDist) < 0.95) {
+        const gapKm = lastEventDist - _tlEnd;
+        if (lastEventDist > 0 && gapKm > 0.5 && (_tlEnd / lastEventDist) < 0.95) {
             diags.push({
                 sev: 'critical',
                 category: '⚠️ Bendras nuostolis NEAPIMA visos linijos',
@@ -872,6 +886,26 @@ export function diagnoseSingle(sor) {
                 rec: 'Nepasitikėti šiuo total_loss skaičiumi kaip visos linijos rodikliu. Patikrinti ruožą apie ' + sor.total_loss_end_km.toFixed(3) + ' km - tikėtinas rimtas pažeidimas, dėl kurio prietaisas nustojo skaičiuoti toliau.'
             });
         }
+    }
+
+    // ── 0b2. Signalas už prietaiso deklaruoto galo ──
+    // Tikras galas palieka tik slūgstantį atspindžio atsigavimą. Jei už 'E' įvykio skaidulos
+    // signalas tęsiasi iki skardžio, už jo yra dar viena skaidulos atkarpa. Atskirti
+    // "prijungtas tolesnis kabelis" nuo "'E' buvo ne galas" galima tik pagal žinomą linijos
+    // ilgį (pvz. GIS), todėl pranešame be baudos.
+    const beyondEnd = findSignalBeyondDeclaredEnd(sor);
+    if (beyondEnd) {
+        diags.push({
+            sev: 'info',
+            category: t(beyondEnd.isEcho ? 'diag_signal_echo' : 'diag_signal_beyond_end') + ' @ ' + beyondEnd.endKm.toFixed(3) + ' ' + t('unit_km'),
+            msg: t(beyondEnd.isEcho ? 'diag_signal_echo_msg' : 'diag_signal_beyond_end_msg', {
+                end: beyondEnd.endKm.toFixed(3), cliff: beyondEnd.cliffKm.toFixed(2),
+                step: beyondEnd.stepLossDb === null ? '?' : beyondEnd.stepLossDb.toFixed(1),
+                refl: (beyondEnd.endRefl || 0).toFixed(1)
+            }),
+            rec: beyondEnd.isEcho ? t('rec_none') : t('rec_signal_beyond_end', { end: beyondEnd.endKm.toFixed(3) }),
+            weight: 0
+        });
     }
 
     // ── 0c. Duomenys nepatikimi nuo tam tikro atstumo (prietaisas "pasidavė"
@@ -1037,7 +1071,8 @@ export function diagnoseSingle(sor) {
     // jei sor.unreliable_from_km jau nustatytas (0c pranešimas aukščiau jau
     // paaiškino situaciją tiksliau - nereikia dubliuoti). ──
     if (typeof sor.unreliable_from_km !== 'number' && sor.range_km > 0 && sor.events && sor.events.length) {
-        const lastEv = sor.events.reduce((a, b) => a.distance > b.distance ? a : b);
+        // Už deklaruoto ATSPINDINČIO galo event'ai yra tik aido ghost'ai - Range lyginame su tikru galu
+        const lastEv = _endIsReflective ? _declEnd : sor.events.reduce((a, b) => a.distance > b.distance ? a : b);
         const rangeRatio = lastEv.distance / sor.range_km;
         if (rangeRatio > 0.85) {
             diags.push({

@@ -44,8 +44,12 @@ export function detectGhostReflections(sors, opts = {}) {
             const reasons = [];
 
             // 1) Fizikos patikra - absoliutus, stipriausias įrodymas
+            // Vien Frenelio ribos viršijimas NĖRA ghost'o įrodymas: realūs linijos galai
+            // matavimuose dažnai rodo iki ~4 dB stipresnį atspindį (atspindžio skaičiavimo
+            // paklaida, ilgi impulsai). Todėl tai tik silpnas požymis (25 < 30 slenksčio) -
+            // ghost'u laikoma tik kartu su atstumų sutapimu su stipriu šaltiniu (žr. 2).
             if (ev.refl > fresnelLimit + 0.3) {
-                score += 80;
+                score += 25;
                 reasons.push('Atspindys ' + ev.refl.toFixed(1) + ' dB VIRŠIJA fizikinę Frenelio ribą (' +
                     fresnelLimit.toFixed(1) + ' dB, IOR=' + ior.toFixed(4) + ') vienam stiklo-oro paviršiui - joks realus vienas atspindintis paviršius negali atspindėti tiek stipriai.');
             }

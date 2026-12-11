@@ -105,3 +105,81 @@ export function detectSaturation(ev, trace, pulseNs, ior) {
     if (plateauKm < sat.min_plateau_pulse_ratio * pulseKm) return null;
     return { plateauKm, ampDb: amp };
 }
+
+function _linFit(pts) {
+    const n = pts.length;
+    if (n < 4) return null;
+    let sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (const p of pts) { sx += p.x; sy += p.y; sxx += p.x * p.x; sxy += p.x * p.y; }
+    const den = n * sxx - sx * sx;
+    if (Math.abs(den) < 1e-12) return null;
+    const m = (n * sxy - sx * sy) / den;
+    return { m, c: (sy - m * sx) / n };
+}
+
+/**
+ * Įvykio nuostolis iš pačios trasos: tiesė prieš įvykį ir tiesė po jo (už atspindžio
+ * negyvosios zonos) ekstrapoliuojamos iki įvykio vietos; skirtumas = nuostolis (dB).
+ * Naudojama, kai prietaiso nurodytas nuostolis nepatikimas (pvz. 0.00 'E' įvykiui).
+ * @returns {number|null}
+ */
+export function traceStepLoss(trace, x, adzKm) {
+    const before = _linFit(trace.filter(p => p.x >= x - 0.6 && p.x <= x - 0.05));
+    const from = x + Math.max(0.15, adzKm) + 0.1;
+    const after = _linFit(trace.filter(p => p.x >= from && p.x <= from + 0.8));
+    if (!before || !after) return null;
+    return (before.m * x + before.c) - (after.m * x + after.c);
+}
+
+/**
+ * Ar už prietaiso deklaruoto galo ('E' žyma) trasoje signalas tęsiasi? Tikras galas
+ * trasoje palieka tik palaipsniui slūgstantį atspindžio atsigavimą, o jei už jo skaidulos
+ * foninė sklaida tebėra iki aiškaus skardžio (signalas >= min_signal_db virš triukšmo
+ * grindų staiga krenta iki grindys + floor_margin_db), tai už galo yra dar viena
+ * skaidulos atkarpa: prijungtas tolesnis kabelis / kilpa / patch, arba 'E' žymėjo ne
+ * galą, o didelio nuostolio vietą. Atskirti galima tik su žinomu linijos ilgiu (pvz. GIS),
+ * todėl tik pranešame (nieko nekeičiame). Tikimasi sor, kurio event'ų ir trasos
+ * x ašys sutampa (po apply1kmCorrection arba be ritės).
+ * @returns {{endKm:number, cliffKm:number, stepLossDb:number|null, isEcho:boolean, echoEndKm:number, endRefl:number}|null}
+ */
+export function findSignalBeyondDeclaredEnd(sor) {
+    try {
+        if (!sor || !sor.events || !sor.trace || sor.trace.length < 100) return null;
+        const ev = sor.events.find(e => e.typeStr && e.typeStr.length > 1 && e.typeStr[1] === 'E');
+        if (!ev) return null;
+        const cfg = RULES.declared_end;
+        const tr = sor.trace;
+        const x = ev.distance;
+        const lastX = Math.max(...sor.events.map(e => e.distance));
+        if (lastX <= x + 0.3) return null; // už 'E' nėra jokio įvykio
+
+        const n = tr.length, pre = new Float64Array(n + 1);
+        for (let i = 0; i < n; i++) pre[i + 1] = pre[i] + tr[i].y;
+        const lowerBound = v => { let lo = 0, hi = n; while (lo < hi) { const m = (lo + hi) >> 1; if (tr[m].x < v) lo = m + 1; else hi = m; } return lo; };
+        const mean = (a, b) => { const i = lowerBound(a), j = lowerBound(b); return j - i >= 5 ? (pre[j] - pre[i]) / (j - i) : null; };
+
+        const floor = mean(lastX + cfg.noise_tail_km, tr[n - 1].x + 1e-6);
+        if (floor === null) return null;
+        const adz = estimateAdzKm(sor.pulse_width, sor.ior, ev.refl) * 1.5;
+        const scanFrom = x + Math.max(cfg.min_distance_km, 3 * adz);
+        for (let cx = scanFrom; cx <= lastX + 0.15; cx += 0.05) {
+            const before = mean(cx - 0.4, cx - 0.05), after = mean(cx + 0.05, cx + 0.4);
+            if (before === null || after === null) continue;
+            if (before >= floor + cfg.min_signal_db && after <= floor + cfg.floor_margin_db) {
+                const step = traceStepLoss(tr, x, adz);
+                // Dvigubo atspindžio aidas: stiprus galo atspindys grįžta į OTDR prievadą (arba ritės
+                // jungtį), atsispindi dar kartą ir už galo nupiešia visos linijos "kopiją", kuri baigiasi
+                // ties 2 x galas + ritės ilgis (be ritės - ties 2 x galas). Patikrinta su 40+ Nemuno g.
+                // skaidulų, kurių GIS ilgiai žinomi: galas visada atitiko kabelio ilgį +1.4-1.8 %.
+                const echoEnd = 2 * x + (typeof sor.launch_line_km === 'number' ? sor.launch_line_km : 0);
+                return {
+                    endKm: x, cliffKm: cx, stepLossDb: (step !== null && step > 0.3) ? step : null,
+                    isEcho: Math.abs(cx - echoEnd) <= cfg.echo_tol_km, echoEndKm: echoEnd, endRefl: ev.refl
+                };
+            }
+        }
+    } catch (e) {
+        console.warn('Signalo už galo patikra nepavyko:', e.message);
+    }
+    return null;
+}
