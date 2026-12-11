@@ -3,6 +3,7 @@
 // žmogiška kalba. Testuojama atskirai, prieš integruojant į programą.
 import { detectNoiseOnset } from './advanced-diagnostics.js';
 import { state } from './state.js';
+import { RULES } from './rules.js';
 
 // Kiek km toliau nuo deklaruoto galo laikome triukšmo pradžią VIS DAR "tuo
 // pačiu" reiškiniu (natūrali pereiga per galo atspindžio kilimo frontą), o ne
@@ -75,10 +76,7 @@ function averagingCheck(sor) {
     const reachKm = estimateRealReachKm(sor);
     const avgS = sor.avg_time_s;
     if (!avgS) return { id: 'averaging', pass: true, title: 'Vidurkinimo trukmė nežinoma (praleista patikra)' };
-    let recMin;
-    if (reachKm <= 10) recMin = 15;
-    else if (reachKm <= 30) recMin = 30;
-    else recMin = 60;
+    const recMin = RULES.measurement_quality.averaging_min_s.find(r => reachKm <= r.max_km).min_s;
 
     if (avgS < recMin) {
         const ratio = recMin / avgS;

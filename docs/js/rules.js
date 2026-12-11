@@ -115,6 +115,12 @@ export const RULES = {
         apc: { good: -60, warn: -50, critical: -45 },
         ghost: { trigger_reflectance: -35, amplitude_ratio_max: 0.85 },
     },
+    // Minimali vidurkinimo (averaging) trukmė sekundėmis pagal linijos ilgį. Pagal OTDR mokymų ekspertą
+    // iki 30 km pakanka 5-10 s, ilgesnis vidurkinimas nieko nepagerina (triukšmas krinta tik ~sqrt(t)).
+    // Virš 30 km ekspertas nekalbėjo; pagal tą patį principą (sqrt(t)) imama 10 s.
+    measurement_quality: {
+        averaging_min_s: [{ max_km: 30, min_s: 5 }, { max_km: Infinity, min_s: 10 }]
+    },
     quality_score: {
         deductions: { critical: 40, warning: 20, info: 0 },
         // Žemiau šio linijos kokybės balo rodomas raudonas kryžius (Apžvalga, PDF)
