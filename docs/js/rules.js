@@ -48,6 +48,13 @@ export const RULES = {
         keywords: ['wdm', 'mux', 'oadm', 'roadm', 'cwdm', 'dwdm', 'multiplex', 'splitter', 'coupler', 'tap'],
     },
     gain_artifact: { threshold: -0.10 },
+    // Ghost (dviguba atspindžio aidas) atpažinimas: žr. isGhostEvent (diagnostics.js).
+    ghost: {
+        max_loss_db: 0.2,          // ghost'as nesukuria nuostolio (trasa po jo nenukrenta)
+        min_weaker_db: 1.0,        // ghost'o atspindys turi būti bent tiek silpnesnis už šaltinį
+        min_source_refl_db: -55,   // šaltinis - tikras atspindys (silpnesni nesukuria matomo aido)
+        distance_tol_km: 0.02,     // 2·d / d1+d2 sutapimo tolerancija
+    },
     wavelength_comparison: {
         // E: warn_diff pakelta nuo 0.01 iki 0.05 dB/km - 0.01 buvo per griežta,
         // realaus matavimo triukšmas (segmentų vidurkinimas, launch/end efektai)

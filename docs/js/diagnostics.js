@@ -57,16 +57,25 @@ function isGhostEvent(ev, events, rangeKm) {
     // 2) Jei ev.loss ≈ 0 ir ev.refl ≈ 0 – įtartinas ghost
     if (Math.abs(ev.loss) < 0.01 && Math.abs(ev.refl) < 0.1) return true;
 
-    // 3) Atstumo kombinacijos
-    // Neįtraukiame paties tikrinamo event'o ir paleidimo (launch) event'o ties ~0 km:
-    // su d1 = 0 ir d2 = ev.distance sąlyga |ev - (d1 + d2)| < 0.01 visada išsipildydavo,
-    // todėl VISI event'ai (atspindžiai, suvirinimai, gaineriai) būdavo laikomi
-    // "ghost'ais" ir diagnostikoje praleidžiami - o 95 % realių failų turi event'ą ties 0 km.
-    const distances = events.filter(e => e !== ev && e.distance >= 0.01).map(e => e.distance);
-    for (const d1 of distances) {
-        for (const d2 of distances) {
-            if (Math.abs(ev.distance - (d1 + d2)) < 0.01) return true;
-            if (Math.abs(ev.distance - (2 * d1)) < 0.01) return true;
+    // 3) Atstumo kombinacijos + amplitudė. Vien atstumo sutapimo (ev = 2·d1 arba
+    // d1 + d2) NEPAKANKA: linijoje su daug įvykių atsitiktinių sutapimų pasitaiko
+    // nuolat (pvz. suvirinimai kas 2 km), ir tikri įvykiai būdavo paslepiami.
+    // Žmogus ghost'ą pagal trasą pažįsta iš trijų požymių:
+    //  a) šaltinis(-iai) - ATSPINDINTYS įvykiai (ghost'ą sukuria dukart atsispindėjusi
+    //     šviesa, o neatspindintis suvirinimas jos negeneruoja);
+    //  b) ghost'as pats yra atspindžio smailė, bet SILPNESNĖ už šaltinį(-ius);
+    //  c) po jo trasa nenukrenta (nuostolis ~0) - jis tik smailė, o ne tikras įvykis.
+    // Paleidimo (launch) event'o ties ~0 km nenaudojame kaip šaltinio: su d1 = 0 sąlyga
+    // |ev - (d1 + d2)| < 0.01 visada išsipildydavo ir VISI event'ai tapdavo "ghost'ais".
+    const G = RULES.ghost;
+    const ghostLike = ev.refl !== 0 && Math.abs(ev.loss) <= G.max_loss_db;
+    if (!ghostLike) return false;
+    const src = events.filter(e => e !== ev && e.distance >= 0.01 && e.refl !== 0 && e.refl > G.min_source_refl_db);
+    const weaker = r => ev.refl < r - G.min_weaker_db;
+    for (const a of src) {
+        if (Math.abs(ev.distance - 2 * a.distance) < G.distance_tol_km && weaker(a.refl)) return true;
+        for (const b of src) {
+            if (Math.abs(ev.distance - (a.distance + b.distance)) < G.distance_tol_km && weaker(Math.max(a.refl, b.refl))) return true;
         }
     }
     return false;
