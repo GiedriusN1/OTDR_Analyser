@@ -1,5 +1,5 @@
 import { RULES } from './rules.js';
-import { effectiveOrlWarn } from './event-quality.js';
+import { effectiveOrlWarn, eventLossReliability } from './event-quality.js';
 import { state } from './state.js';
 import { t, isArtificial1kmEvent, apply1kmCorrection, formatWavelength, getClosestStandardWavelength, detectLaunchArtifactEnd } from './utils.js';
 import { detectNoiseOnset } from './advanced-diagnostics.js';
@@ -1109,6 +1109,16 @@ export function diagnoseSingle(sor) {
             refl = ev.refl;
         const type = classifyEvent(ev, sor.events, sor.range_km);
 
+        // Nuostolio patikimumas pagal matavimo parametrus (impulso ilgis -> negyvoji
+        // zona, žr. event-quality.js): jei gretimas įvykis yra arčiau nei atspindžio
+        // negyvoji zona, kritimas negali būti išmatuotas tiksliai - sunkumą mažiname
+        // per vieną lygį ir paaiškiname priežastį. Tai ne ignoravimas: įvykis lieka.
+        const lossRel = eventLossReliability(ev, sor.events, sor.pulse_width, sor.ior);
+        const dzNote = lossRel.reliable ? '' : t('diag_deadzone_note', {
+            gap: Math.round(lossRel.gapKm * 1000), pulse: sor.pulse_width, adz: Math.round(lossRel.adzKm * 1000)
+        });
+        const lossSev = sev => lossRel.reliable ? sev : (sev === 'critical' ? 'warning' : 'info');
+
         // Tikras linijos galas – informacinis
         if (type === 'end') {
             const endInfo = describeEndOfFiber(refl);
@@ -1157,6 +1167,22 @@ export function diagnoseSingle(sor) {
                     rec: 'Nuvalyti jungtį. Patikrinti mikroskopu.'
                 });
             }
+            // Jungties / sujungimo nuostolis: atspindinčio įvykio kritimas (anksčiau tik
+            // rodytas lentelėje, bet netikrintas). Mažas atspindys + didelis kritimas
+            // (pvz. mechaninis sujungimas) - kitokia rekomendacija nei nešvari jungtis.
+            if (loss > RULES.connector.warn) {
+                const critical = loss > RULES.connector.critical;
+                const limit = critical ? RULES.connector.critical : RULES.connector.warn;
+                const cleanReflection = refl < RULES.reflection.warn;
+                diags.push({
+                    sev: lossSev(critical ? 'critical' : 'warning'),
+                    category: t('diag_conn_loss') + ' @ ' + d.toFixed(3) + ' ' + t('unit_km'),
+                    msg: t('diag_conn_loss_msg', { dist: d.toFixed(3), loss: loss.toFixed(2), limit: limit, refl: refl.toFixed(1) }) + dzNote,
+                    rec: cleanReflection ? t('rec_conn_loss_clean') : t('rec_conn_loss_dirty'),
+                    // Ribinis atvejis (vos viršija įspėjimo ribą) baudžiamas mažiau
+                    weight: critical ? 1 : Math.max(0.4, Math.min(1, (loss - RULES.connector.warn) / (RULES.connector.critical - RULES.connector.warn)))
+                });
+            }
             // Galimas nutrū�imas – tik paskutiniame evente
             const maxDist = Math.max(...sor.events.map(e => e.distance));
             if (Math.abs(d - maxDist) < 0.001 && refl > RULES.diagnostics.fiber_break.reflectance_threshold && loss > 0.5) {
@@ -1173,16 +1199,16 @@ export function diagnoseSingle(sor) {
         if (type === 'splice') {
             if (loss > RULES.splice.critical) {
                 diags.push({
-                    sev: 'critical',
+                    sev: lossSev('critical'),
                     category: t('diag_splice') + ' @ ' + d.toFixed(3) + ' ' + t('unit_km'),
-                    msg: t('diag_splice_critical', { loss: loss.toFixed(3), dist: d.toFixed(3), critical: RULES.splice.critical }),
+                    msg: t('diag_splice_critical', { loss: loss.toFixed(3), dist: d.toFixed(3), critical: RULES.splice.critical }) + dzNote,
                     rec: t('rec_reroute')
                 });
             } else if (loss > RULES.splice.warn) {
                 diags.push({
-                    sev: 'warning',
+                    sev: lossSev('warning'),
                     category: t('diag_splice') + ' @ ' + d.toFixed(3) + ' ' + t('unit_km'),
-                    msg: t('diag_splice_warning', { loss: loss.toFixed(3), dist: d.toFixed(3) }),
+                    msg: t('diag_splice_warning', { loss: loss.toFixed(3), dist: d.toFixed(3) }) + dzNote,
                     rec: t('rec_monitor')
                 });
             }

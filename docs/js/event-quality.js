@@ -2,6 +2,11 @@
 // Grynos (be UI): priima SOR duomenis, grąžina skaičius. Ribos - RULES (rules.js).
 import { RULES } from './rules.js';
 
+// km, kuriuos šviesos impulsas užima skaiduloje (c / 2n · τ)
+export function pulseLengthKm(pulseNs, ior) {
+    return (pulseNs || 0) * (299792.458 / (2 * (ior || 1.4676))) * 1e-9;
+}
+
 /**
  * Idealus (be jungčių atspindžių) ORL, dB - fizikinė viršutinė riba linijai.
  * @param lengthKm  linijos ilgis
@@ -27,4 +32,43 @@ export function effectiveOrlWarn(lengthKm, wavelengthNm, attDbKm, endReflDb = nu
     const ideal = expectedOrlDb(lengthKm, wavelengthNm, attDbKm, endReflDb);
     if (ideal === null) return { warn: RULES.orl.warn, ideal: null };
     return { warn: Math.min(RULES.orl.warn, ideal - RULES.orl_model.warn_margin_db), ideal };
+}
+
+/**
+ * Slopinimo negyvosios zonos (ADZ) įvertis po įvykio, km. Žr. RULES.dead_zone.
+ * Atspindintis įvykis (refl < 0) turi ilgą uodegą, neatspindintis - tik impulso ilgį.
+ */
+export function estimateAdzKm(pulseNs, ior, refl) {
+    const dz = RULES.dead_zone;
+    const p = pulseLengthKm(pulseNs, ior);
+    if (typeof refl === 'number' && refl < 0) {
+        const mult = refl > dz.strong_refl_db ? dz.strong_refl_mult : 1;
+        return Math.max(dz.min_km, dz.pulse_factor * p * mult);
+    }
+    return Math.max(dz.min_km, dz.nonreflective_factor * p);
+}
+
+/**
+ * Ar įvykio nuostolis (kritimas po jo) patikimai išmatuotas, atsižvelgiant į
+ * matavimo parametrus? Nepatikimas, jei:
+ *  - kitas įvykis yra arčiau nei šio įvykio negyvoji zona (kritimas neišsiskleidžia), arba
+ *  - prieš tai buvęs ATSPINDINTIS įvykis per arti (jo atspindžio uodega dar nesibaigė).
+ * events turi būti surikiuoti pagal atstumą.
+ */
+export function eventLossReliability(ev, events, pulseNs, ior) {
+    const idx = events.indexOf(ev);
+    const adz = estimateAdzKm(pulseNs, ior, ev.refl);
+    let reason = null, gap = Infinity, needed = adz;
+    const next = idx >= 0 ? events[idx + 1] : null;
+    if (next) {
+        gap = next.distance - ev.distance;
+        if (gap < adz) reason = 'next';
+    }
+    const prev = idx > 0 ? events[idx - 1] : null;
+    if (!reason && prev && typeof prev.refl === 'number' && prev.refl < 0) {
+        const prevAdz = estimateAdzKm(pulseNs, ior, prev.refl);
+        const g = ev.distance - prev.distance;
+        if (g < prevAdz) { reason = 'prev'; gap = g; needed = prevAdz; }
+    }
+    return { reliable: !reason, reason, gapKm: gap, adzKm: needed };
 }

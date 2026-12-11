@@ -25,6 +25,16 @@ export const RULES = {
         rayleigh_1550_dbkm: 0.17,  // Rayleigh dalis slopinime ties 1550 nm (∝ λ^-4)
         warn_margin_db: 2.0,       // įspėjame tik jei ORL > 2 dB žemiau fizikinės ribos
     },
+    // Negyvoji zona po atspindinčio įvykio (slopinimo / nuostolio matavimui).
+    // Empiriškai: parseris randa OTDR prievado artefaktą ≈ 6.4 × impulso ilgis
+    // (275 ns -> 180 m, 500 ns -> 327 m), stipresnis atspindys - ilgesnė uodega.
+    dead_zone: {
+        pulse_factor: 6,            // ADZ ≈ 6 × impulso ilgis (atspindys ~ -50 dB)
+        nonreflective_factor: 2,    // neatspindintis įvykis ≈ 2 × impulso ilgis
+        strong_refl_db: -35,        // stipresniam atspindžiui uodega ilgesnė
+        strong_refl_mult: 1.5,
+        min_km: 0.02,
+    },
     splice: { critical: 0.50, warn: 0.20, typical: 0.05 },
     connector: { critical: 1.00, warn: 0.50 },
     reflection: { critical: -40, warn: -50 },
