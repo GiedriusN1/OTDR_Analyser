@@ -16,6 +16,15 @@ export const RULES = {
         default: { max: 0.35, warn: 0.30 },
     },
     orl: { critical: 27, warn: 32 },
+    // ORL fizikinis modelis (Listvin, "Рефлектометрия оптических волокон", 2005, 3.20):
+    // ORL = -10·lg(S·αs·L_eff + R_end·e^(-2αL)). Realūs failai (399 matavimų) yra
+    // vidutiniškai 0.6-1.4 dB žemiau šios idealios ribos, tad ilgose linijose (~33 dB)
+    // fiksuota 32 dB įspėjimo riba pasiekiama vos ne idealiu atveju.
+    orl_model: {
+        capture: 1.2e-3,           // S - atgal išsklaidytos šviesos pagavimo koeficientas
+        rayleigh_1550_dbkm: 0.17,  // Rayleigh dalis slopinime ties 1550 nm (∝ λ^-4)
+        warn_margin_db: 2.0,       // įspėjame tik jei ORL > 2 dB žemiau fizikinės ribos
+    },
     splice: { critical: 0.50, warn: 0.20, typical: 0.05 },
     connector: { critical: 1.00, warn: 0.50 },
     reflection: { critical: -40, warn: -50 },

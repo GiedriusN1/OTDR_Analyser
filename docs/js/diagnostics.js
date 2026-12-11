@@ -1,4 +1,5 @@
 import { RULES } from './rules.js';
+import { effectiveOrlWarn } from './event-quality.js';
 import { state } from './state.js';
 import { t, isArtificial1kmEvent, apply1kmCorrection, formatWavelength, getClosestStandardWavelength, detectLaunchArtifactEnd } from './utils.js';
 import { detectNoiseOnset } from './advanced-diagnostics.js';
@@ -946,16 +947,19 @@ export function diagnoseSingle(sor) {
     // šaltinius) - kad vartotojas suprastų kontekstą, bet pranešimas liktų
     // sąžiningas standarto atžvilgiu.
     const lineLenKm = _findEndDistance(sor);
-    const orlShortLineNote = (lineLenKm > 0 && lineLenKm < 10)
-        ? ' (Pastaba: tai ~' + lineLenKm.toFixed(1) + ' km linija - trumpose linijose ORL natūraliai prastesnis dėl mažesnio backscatter kiekio, nepriklausomai nuo jungčių kokybės; standarto riba tam išimčių nedaro.)'
-        : '';
-    // Ta pati logika (informacinis kontekstas, riba NEKEIČIAMA), bet dėl bangos
-    // ilgio: Rayleigh sklaida priklauso nuo λ⁻⁴, todėl 1310nm skaidula grąžina
-    // daugiau foninio backscatter net esant identiškai jungčių kokybei kaip
-    // 1550/1625nm - ORL ties 1310nm todėl būna keliais dB prastesnis vien dėl to.
-    const orlWavelengthNote = (wl === 1310)
-        ? ' (Pastaba: 1310 nm bangoje Rayleigh sklaida stipresnė nei 1550/1625 nm, todėl ORL šioje bangoje natūraliai būna keliais dB prastesnis, nepriklausomai nuo jungčių kokybės.)'
-        : '';
+    // Fizikinis ORL modelis (Listvin 2005, 3.20 formulė; žr. RULES.orl_model): linija
+    // be jungčių atspindžių negali turėti didesnio ORL nei `ideal`. Ilgose linijose tai
+    // ~33 dB, trumpose - gerokai daugiau. Fiksuotos 32 dB įspėjimo ribos nekeičiame
+    // "aukštyn", bet ilgoms linijoms ją nuleidžiame iki (ideal - 2 dB), kad įprasta
+    // linija nesulauktų įspėjimo už tai, ko fiziškai neįmanoma pasiekti. Kritinė (27)
+    // riba lieka fiksuota.
+    const _endEv = (sor.events || []).find(e => e.typeStr && e.typeStr.length > 1 && e.typeStr[1] === 'E');
+    const _endRefl = _endEv && typeof _endEv.refl === 'number' && _endEv.refl < 0 ? _endEv.refl : null;
+    const orlModel = effectiveOrlWarn(lineLenKm, sor.wavelength, sor.avg_attenuation, _endRefl);
+    const orlModelNote = (orlValue) => orlModel.ideal === null ? '' : t('diag_orl_model_note', {
+        len: lineLenKm.toFixed(1), wl: formatWavelength(sor.wavelength), att: (sor.avg_attenuation || 0).toFixed(3),
+        ideal: orlModel.ideal.toFixed(1), orl: orlValue.toFixed(1), delta: Math.max(0, orlModel.ideal - orlValue).toFixed(1)
+    });
 
     const orl = sor.orl || 0;
     // Vartotojas gali pažymėti "Ignoruoti ORL" (state.ignoreOrl) - dažniausiai
@@ -965,7 +969,8 @@ export function diagnoseSingle(sor) {
     // todėl neturėtų vienas nubraukti/pabloginti šio konkretaus darbo balo.
     // Reikšmė VIS TIEK rodoma (informaciškai), bet sev='info' - balo NEATima
     // (žr. RULES.quality_score.deductions.info = 0).
-    if (state.ignoreOrl && orl > 0 && orl < RULES.orl.warn) {
+    const orlWarn = orlModel.warn;
+    if (state.ignoreOrl && orl > 0 && orl < orlWarn) {
         diags.push({
             sev: 'info',
             category: t('diag_orl') + ' ' + formatWavelength(sor.wavelength) + 'nm',
@@ -981,18 +986,31 @@ export function diagnoseSingle(sor) {
         diags.push({
             sev: 'critical',
             category: t('diag_orl') + ' ' + formatWavelength(sor.wavelength) + 'nm',
-            msg: t('diag_orl_critical', { orl: orl.toFixed(2), critical: RULES.orl.critical }) + orlShortLineNote + orlWavelengthNote,
+            msg: t('diag_orl_critical', { orl: orl.toFixed(2), critical: RULES.orl.critical }) + orlModelNote(orl),
             rec: t('rec_check_connectors'),
             weight
         });
-    } else if (orl > 0 && orl < RULES.orl.warn) {
-        const weight = Math.max(0.3, Math.min(0.7, (RULES.orl.warn - orl) / 5));
+    } else if (orl > 0 && orl < orlWarn) {
+        const weight = Math.max(0.3, Math.min(0.7, (orlWarn - orl) / 5));
         diags.push({
             sev: 'warning',
             category: t('diag_orl') + ' ' + formatWavelength(sor.wavelength) + 'nm',
-            msg: t('diag_orl_warning', { orl: orl.toFixed(2), warn: RULES.orl.warn }) + orlShortLineNote + orlWavelengthNote,
+            msg: t('diag_orl_warning', { orl: orl.toFixed(2), warn: orlWarn.toFixed(1) }) + orlModelNote(orl),
             rec: t('rec_clean_connectors'),
             weight
+        });
+    } else if (orl > 0 && orl < RULES.orl.warn && orlModel.ideal !== null) {
+        // Žemiau standartinės 32 dB rekomendacijos, bet arti šios linijos fizikinės
+        // ribos (ilga linija) - tik informacija, balo neatima.
+        diags.push({
+            sev: 'info',
+            category: t('diag_orl') + ' ' + formatWavelength(sor.wavelength) + 'nm',
+            msg: t('diag_orl_physical_info', {
+                orl: orl.toFixed(1), warn: RULES.orl.warn, ideal: orlModel.ideal.toFixed(1),
+                len: lineLenKm.toFixed(1), wl: formatWavelength(sor.wavelength)
+            }),
+            rec: t('rec_none'),
+            weight: 0
         });
     }
 
