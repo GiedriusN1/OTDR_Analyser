@@ -242,6 +242,26 @@ function findTraceJunction(trace) {
     return { riseX: best.riseX, peakX: trace[peak].x };
 }
 
+// Smailės aukštis trasoje ties x: aukščiausias taškas [x-0.04, x+0.06] virš fono [x-0.3, x-0.1]
+function _spikeHeightAt(trace, x) {
+    let mx = -Infinity, bgSum = 0, bgN = 0;
+    for (const p of trace) {
+        if (p.x > x + 0.06) break;
+        if (p.x >= x - 0.04) { if (p.y > mx) mx = p.y; }
+        else if (p.x >= x - 0.3 && p.x <= x - 0.1) { bgSum += p.y; bgN++; }
+    }
+    return (bgN && mx > -Infinity) ? mx - bgSum / bgN : null;
+}
+
+// Ar deklaruoto galo ('E') atspindžio smailė trasoje yra ties galas + ritė (o ne ties pačiu galu)?
+function _endSpikeShiftedByLaunch(sor, launchKm) {
+    const E = (sor.events || []).find(e => e.typeStr && e.typeStr.length > 1 && e.typeStr[1] === 'E');
+    if (!E || !E.refl || E.refl < -45 || !sor.trace) return false;
+    const at = _spikeHeightAt(sor.trace, E.distance);
+    const shifted = _spikeHeightAt(sor.trace, E.distance + launchKm);
+    return at !== null && shifted !== null && shifted - at >= 6;
+}
+
 export function detectLaunchLineEndKm(sor) {
     const junction = findTraceJunction(sor.trace);
     const cands = (sor.events || [])
@@ -250,10 +270,17 @@ export function detectLaunchLineEndKm(sor) {
             && ev.originalDistance <= LAUNCH_LINE_WINDOW_KM[1]
             && ev.refl && ev.refl < 0)               // bet koks matomas atspindys
         .sort((a, b) => a.originalDistance - b.originalDistance);
+    const first = (sor.events || [])[0];
     if (cands.length && (!junction || Math.abs(cands[0].originalDistance - junction.peakX) <= EVENT_TRACE_MATCH_KM)) {
+        // Dviprasmybė: silpnas atspindys ties ~1 km gali būti ir tikras linijos event'as 'relative'
+        // režime (pvz. Nemuno F22: event'as 1.04 km, o ritės jungtis yra 0 km event'as). Tada
+        // sprendžia galo atspindžio smailė trasoje: 'relative' režime ji yra ties galas + ritė,
+        // 'absolute' - ties pačiu galu.
+        if (junction && first && first.distance < 0.01 && _endSpikeShiftedByLaunch(sor, junction.riseX)) {
+            return { km: junction.riseX, detected: true, mode: 'relative' };
+        }
         return { km: cands[0].originalDistance, detected: true, mode: 'absolute' };
     }
-    const first = (sor.events || [])[0];
     if (junction && first && first.distance < 0.01) {
         return { km: junction.riseX, detected: true, mode: 'relative' };
     }
