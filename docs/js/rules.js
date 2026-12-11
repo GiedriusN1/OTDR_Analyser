@@ -118,6 +118,12 @@ export const RULES = {
     // Minimali vidurkinimo (averaging) trukmė sekundėmis pagal linijos ilgį. Pagal OTDR mokymų ekspertą
     // iki 30 km pakanka 5-10 s, ilgesnis vidurkinimas nieko nepagerina (triukšmas krinta tik ~sqrt(t)).
     // Virš 30 km ekspertas nekalbėjo; pagal tą patį principą (sqrt(t)) imama 10 s.
+    // Ruožo (segmento) slopinimo pranešimas rodomas tik jei ruožas praranda bent tiek dB DAUGIAU nei
+    // leidžia norma (pagal slopinimo normą ir ruožo ilgį). Trumpame (pvz. 0.1 km) lange keli šimtosios dB
+    // yra triukšmas, o ne "3x viršijama norma".
+    // Iškart po OTDR paleidimo zonos (atsigavimo šleifas) laukiama dvigubai daugiau.
+    segment_min_excess_db: 0.05,
+    segment_min_excess_after_dz_db: 0.10,
     measurement_quality: {
         averaging_min_s: [{ max_km: 30, min_s: 5 }, { max_km: Infinity, min_s: 10 }]
     },

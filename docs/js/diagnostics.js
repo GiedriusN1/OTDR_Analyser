@@ -690,6 +690,10 @@ function _segmentsToDiagsFixed(segments, lim, wl, dzEnd) {
 
         const loc = effectiveStart.toFixed(3) + '–' + end.toFixed(3) + ' km';
 
+        // Per mažas absoliutus perteklius virš normos (triukšmo lygis) - ne defektas
+        const nearDz = effectiveStart <= DZ + 0.02;
+        if ((att - lim.max) * (end - effectiveStart) < (nearDz ? RULES.segment_min_excess_after_dz_db : RULES.segment_min_excess_db)) continue;
+
         // ── Jei šis ruožas yra po dead zone, bet dar nestabilus – praleidžiame ──
         // Tikriname, ar att yra artimas normai (≤ 1.5× normos) – jei taip, tai ne problema
         if (cat === 'elevated' && (end - effectiveStart) < 0.2) {
@@ -944,6 +948,20 @@ export function diagnoseSingle(sor) {
     }
 
     // ── 1. Bendras slopinimas ──
+    // Vidutinis slopinimas (parser.js) skaičiuojamas per VISĄ ruožą, įskaitant suvirinimų/jungčių
+    // nuostolius. Trumpoje linijoje (pvz. 1.3 km su trimis suvirinimais) jie gali sudaryti pusę
+    // vertės, nors skaidulos slopinimas puikus. Skaičiuojame skaidulos slopinimą be įvykių.
+    let fibreAttOnly = null, evLossKm = 0, evSpanKm = 0;
+    {
+        const dzKm = (sor.launch_artifact_m || 0) / 1000;
+        const endKm = _declEnd ? _declEnd.distance : Math.max(0, ...(sor.events || []).map(e => e.distance));
+        evSpanKm = endKm - 0.05 - dzKm;
+        if (evSpanKm > 0.2 && att > 0) {
+            evLossKm = (sor.events || []).filter(e => e.distance > dzKm && e.distance < endKm - 0.05 && typeof e.loss === 'number')
+                .reduce((s, e) => s + e.loss, 0);
+            fibreAttOnly = att - evLossKm / evSpanKm;
+        }
+    }
     // Kai sor.unreliable_from_km nustatytas IR NESUTAMPA su deklaruotu galu
     // (t.y. tikra problema, ne normali triukšmo uodega po galo), avg_attenuation
     // gali būti 0 ne todėl, kad slopinimas realiai nulinis, o todėl, kad jo
@@ -953,6 +971,16 @@ export function diagnoseSingle(sor) {
     // patikimas, tad normalus slopinimo vertinimas turi vykti kaip įprastai.
     if (typeof sor.unreliable_from_km === 'number' && !onsetConfirmsRealEnd) {
         // 0c pranešimas jau paaiškino situaciją - papildomo nereikia.
+    } else if (att > lim.max && fibreAttOnly !== null && fibreAttOnly <= lim.max) {
+        // Vidurkį viršija suvirinimų/jungčių nuostoliai (trumpoje linijoje jie sudaro didelę dalį),
+        // o pati skaidulos slopinimas normos neviršija - įvykiai vertinami atskirai.
+        diags.push({
+            sev: 'info',
+            category: t('diag_attenuation'),
+            msg: t('diag_attenuation_events_note', { att: att.toFixed(3), max: lim.max, fibre: fibreAttOnly.toFixed(3), ev: evLossKm.toFixed(2), span: evSpanKm.toFixed(2) }),
+            rec: t('rec_none'),
+            weight: 0
+        });
     } else if (att > lim.max * 1.5) {
         diags.push({
             sev: 'critical',
