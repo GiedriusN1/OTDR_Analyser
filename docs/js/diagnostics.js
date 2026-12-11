@@ -57,7 +57,11 @@ function isGhostEvent(ev, events, rangeKm) {
     if (Math.abs(ev.loss) < 0.01 && Math.abs(ev.refl) < 0.1) return true;
 
     // 3) Atstumo kombinacijos
-    const distances = events.map(e => e.distance);
+    // Neįtraukiame paties tikrinamo event'o ir paleidimo (launch) event'o ties ~0 km:
+    // su d1 = 0 ir d2 = ev.distance sąlyga |ev - (d1 + d2)| < 0.01 visada išsipildydavo,
+    // todėl VISI event'ai (atspindžiai, suvirinimai, gaineriai) būdavo laikomi
+    // "ghost'ais" ir diagnostikoje praleidžiami - o 95 % realių failų turi event'ą ties 0 km.
+    const distances = events.filter(e => e !== ev && e.distance >= 0.01).map(e => e.distance);
     for (const d1 of distances) {
         for (const d2 of distances) {
             if (Math.abs(ev.distance - (d1 + d2)) < 0.01) return true;
