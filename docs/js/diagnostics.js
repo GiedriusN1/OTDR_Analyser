@@ -1124,15 +1124,17 @@ export function diagnoseSingle(sor) {
                 diags.push({
                     sev: 'critical',
                     category: '🔌 Pirmos jungties atspindys @ ' + ev.distance.toFixed(3) + ' ' + t('unit_km'),
-                    msg: 'Pirmos (OTDR prievado) jungties atspindys ' + refl0.toFixed(1) + ' dB viršija kritinę ribą (' + RULES.reflection.critical + ' dB) - tikėtina nešvarus arba pažeistas OTDR prievadas ar pirmas patch kabelis.',
-                    rec: 'Nuvalyti OTDR prievadą ir pirmo patch kabelio jungtį. Patikrinti mikroskopu.'
+                    msg: 'Pirmos (OTDR prievado) jungties atspindys ' + refl0.toFixed(1) + ' dB viršija kritinę ribą (' + RULES.reflection.critical + ' dB) - tikėtina nešvarus arba pažeistas OTDR prievadas ar pirmas patch kabelis. Tai matavimo sąrankos klausimas, todėl linijos balo neatima.',
+                    rec: 'Nuvalyti OTDR prievadą ir pirmo patch kabelio jungtį. Patikrinti mikroskopu.',
+                    weight: 0
                 });
             } else if (refl0 > RULES.reflection.warn) {
                 diags.push({
                     sev: 'warning',
                     category: '🔌 Pirmos jungties atspindys @ ' + ev.distance.toFixed(3) + ' ' + t('unit_km'),
-                    msg: 'Pirmos (OTDR prievado) jungties atspindys ' + refl0.toFixed(1) + ' dB viršija normos ribą (' + RULES.reflection.warn + ' dB) - verta nuvalyti profilaktiškai.',
-                    rec: 'Nuvalyti OTDR prievadą ir pirmo patch kabelio jungtį.'
+                    msg: 'Pirmos (OTDR prievado) jungties atspindys ' + refl0.toFixed(1) + ' dB viršija normos ribą (' + RULES.reflection.warn + ' dB) - verta nuvalyti profilaktiškai. Tai matavimo sąrankos klausimas, todėl linijos balo neatima.',
+                    rec: 'Nuvalyti OTDR prievadą ir pirmo patch kabelio jungtį.',
+                    weight: 0
                 });
             }
             continue;
@@ -1492,6 +1494,38 @@ export function diagnoseCrossWl(byWl) {
 //  7. KOKYBĖS BALAS
 // ══════════════════════════════════════════════════════════════
 
+// Ta pati problema keliose bangose (pvz. nešvari pirma jungtis matoma 1310 ir 1550 nm) yra VIENA
+// fizinė problema, todėl balo neturi mažinti kelis kartus. Pranešimai grupuojami pagal
+// normalizuotą kategoriją (be bangos ilgio, atstumai suapvalinti iki 0.1 km); kiekvienai grupei
+// balas skaičiuojamas pagal bangą, kurioje ji sunkiausia, o ne visų sumą. Skirtingos problemos
+// (skirtingos grupės) ir kelios problemos toje pačioje bangoje sumuojamos kaip anksčiau.
+export function issueKey(category) {
+    return String(category || '')
+        .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\uFE0F]/gu, '')
+        .replace(/\s*\(?\b\d{3,4}\s*nm\)?/gi, '')
+        .replace(/\d+\.\d+/g, m => (Math.round(parseFloat(m) * 10) / 10).toFixed(1))
+        .replace(/\s+/g, ' ').trim();
+}
+
+export function dedupeAcrossWavelengths(crossWl, perFile) {
+    const pts = d => (RULES.quality_score.deductions[d.sev] || 0) * (typeof d.weight === 'number' ? d.weight : 1);
+    const out = [...(crossWl || [])];
+    const groups = new Map(); // key -> Map(wl -> diag[])
+    Object.entries(perFile || {}).forEach(([wl, list]) => (list || []).forEach(d => {
+        const key = issueKey(d.category);
+        if (!groups.has(key)) groups.set(key, new Map());
+        const byWl = groups.get(key);
+        if (!byWl.has(wl)) byWl.set(wl, []);
+        byWl.get(wl).push(d);
+    }));
+    groups.forEach(byWl => {
+        let best = null, bestPts = -1;
+        byWl.forEach(list => { const s = list.reduce((a, d) => a + pts(d), 0); if (s > bestPts) { bestPts = s; best = list; } });
+        out.push(...best);
+    });
+    return out;
+}
+
 export function calcQuality(diags) {
     let score = 100;
     for (const d of diags) {
@@ -1581,7 +1615,7 @@ export function diagnoseAll(sors) {
         );
         const lengthValues = Object.values(stats).map(x => x.lengthKm).filter(x => x > 0);
         const lengthKm = lengthValues.length ? lengthValues.reduce((a, b) => a + b, 0) / lengthValues.length : 0;
-        const allD = [...crossWl, ...Object.values(perFile).flat()];
+        const allD = dedupeAcrossWavelengths(crossWl, perFile);
         const { score, grade } = calcQuality(allD);
         return { group, wavelengths: Object.keys(byWl).map(Number).sort(), cross_wl: crossWl, per_file: perFile, files, sors: byWl, stats, lengthKm, score, grade };
     });

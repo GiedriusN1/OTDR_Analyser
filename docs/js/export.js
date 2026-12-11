@@ -1,6 +1,6 @@
 import { state } from './state.js';
 import { toast, t, getLang, formatWavelength, getClosestStandardWavelength, filterEvents } from './utils.js';
-import { classifyEvent, consolidateEvents, stripWavelengthSuffix } from './diagnostics.js';
+import { classifyEvent, consolidateEvents, stripWavelengthSuffix, issueKey } from './diagnostics.js';
 import { analyzeCableWide } from './fiber-analysis.js';
 import { apply1kmCorrection } from './utils.js';
 import { RULES } from './rules.js';
@@ -787,10 +787,35 @@ export async function exportFolderSummaryPdf() {
     // "Kritinės: N, įspėjimai: M" skaičius, bet nereikia rašyti atskiro
     // formatuotojo kiekvienam diagnostikos tipui atskirai.
     const MAX_ISSUE_LINES = 4;
-    function issueLine(d) {
-        const valMatch = (d.msg || '').match(/(-?[\d.]+\s*dB(?:\/km)?)/);
-        const label = stripEmojiForPdf(d.category);
-        return valMatch ? (valMatch[1] + ' — ' + label) : label;
+    // Pagrindinės problemos pateikiamos pagal tai, kiek balų jos ATIMA (didžiausios pirmos), o ta pati
+    // problema skirtingose bangose sujungiama į vieną eilutę su bangų sąrašu - kad iš lentelės būtų
+    // aišku, KODĖL balas toks ("-40 ... (1310, 1550 nm)") ir kiek iš viso atimta.
+    const deductionOf = d => (RULES.quality_score.deductions[d.sev] || 0) * (typeof d.weight === 'number' ? d.weight : 1);
+    function collectIssues(g) {
+        const items = [];
+        (g.cross_wl || []).forEach(d => items.push({ d, wl: null }));
+        Object.entries(g.per_file || {}).forEach(([wl, list]) => (list || []).forEach(d => items.push({ d, wl: Number(wl) })));
+        const merged = new Map();
+        items.filter(x => x.d.sev === 'critical' || x.d.sev === 'warning').forEach(({ d, wl }) => {
+            const label = stripEmojiForPdf(d.category).replace(/\s*\(?\b\d{3,4}\s*nm\)?/gi, '').trim();
+            const key = issueKey(d.category);
+            if (!merged.has(key)) merged.set(key, { sev: d.sev, label, points: 0, wls: [], vals: [], unit: '', perWl: new Map() });
+            const m = merged.get(key);
+            // Ta pati problema keliose bangose baudžiama vieną kartą (didžiausia bauda), ne sumuojama
+            const wlKey = wl === null ? 'x' : wl;
+            m.perWl.set(wlKey, (m.perWl.get(wlKey) || 0) + deductionOf(d));
+            m.points = Math.max(...m.perWl.values());
+            if (wl !== null) m.wls.push(wl);
+            const v = (d.msg || '').match(/(-?[\d.]+)\s*(dB(?:\/km)?)/);
+            if (v) { m.vals.push(v[1]); m.unit = m.unit || v[2]; }
+        });
+        return [...merged.values()].sort((a, b) => b.points - a.points);
+    }
+    function issueLine(m) {
+        const pts = Math.round(m.points);
+        const wlText = m.wls.length ? ' (' + [...new Set(m.wls)].map(w => formatWavelength(w)).join(', ') + ' nm)' : '';
+        const val = m.vals.length ? [...new Set(m.vals)].join(' / ') + ' ' + m.unit + ' — ' : '';
+        return val + m.label + wlText + (pts ? ' [-' + pts + ' ' + t('folder_pdf_pts') + ']' : '');
     }
 
     const body = [];
@@ -801,10 +826,13 @@ export async function exportFolderSummaryPdf() {
         const critWarn = allD.filter(d => d.sev === 'critical' || d.sev === 'warning');
         const critCount = critWarn.filter(d => d.sev === 'critical').length;
         const warnCount = critWarn.length - critCount;
-        const shown = critWarn.slice(0, MAX_ISSUE_LINES).map(issueLine);
-        const moreCount = critWarn.length - shown.length;
+        const issues = collectIssues(g);
+        const shown = issues.slice(0, MAX_ISSUE_LINES).map(issueLine);
+        const moreCount = issues.length - shown.length;
+        const totalDeducted = Math.round(issues.reduce((s, m) => s + m.points, 0));
         const issuesText = critWarn.length
-            ? (t('folder_pdf_issues_text', { crit: critCount, warn: warnCount }) + '\n' + shown.join('\n') +
+            ? (t('folder_pdf_issues_text', { crit: critCount, warn: warnCount }) + (totalDeducted > 0 ? ' (' + t('folder_pdf_points_deducted', { n: totalDeducted }) + ')' : '') +
+               '\n' + shown.join('\n') +
                (moreCount > 0 ? '\n' + t('folder_pdf_issues_more', { n: moreCount }) : ''))
             : t('folder_pdf_no_issues');
 
