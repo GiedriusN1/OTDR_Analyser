@@ -1037,10 +1037,10 @@ export function diagnoseSingle(sor) {
             // Dirbtinės (launch) ritės režimas: čia 0 km yra jungtis tarp ritės ir
             // tiriamos linijos (originalDistance ~1 km), o NE OTDR prievadas -
             // pranešame tikslią vietą ir tikriname ir jos nuostolį (jungties riba).
-            const isLaunchLineJunction = state.has1kmLine && typeof ev.originalDistance === 'number' && ev.originalDistance > 0.5;
+            const isLaunchLineJunction = state.has1kmLine && (sor.launch_line_mode === 'relative' || (typeof ev.originalDistance === 'number' && ev.originalDistance > 0.5));
             if (isLaunchLineJunction) {
                 const jLoss = Math.abs(ev.loss || 0);
-                const where = ' (ritės pabaiga ties ' + ev.originalDistance.toFixed(3) + ' km)';
+                const where = ' (ritės pabaiga ties ' + (typeof sor.launch_line_km === 'number' ? sor.launch_line_km : ev.originalDistance).toFixed(3) + ' km)';
                 if (jLoss > RULES.connector.critical || refl0 > RULES.reflection.critical) {
                     diags.push({
                         sev: 'critical',

@@ -202,23 +202,62 @@ export function apply1kmCorrection(sors) {
 */
 
 // Dirbtinės (launch) ritės ilgis niekada nebūna lygiai 1000 m (realiuose failuose
-// jungtis ties 0.999-1.030 km). Ritės pabaigą nustatome iš PIRMO matomo atspindžio
-// 0.95-1.10 km ruože - tai jungtis tarp ritės ir tikros linijos. Jei tokio nėra
-// (jungtis be atspindžio / nepastebėta) - grįžtame prie nominalaus 1.0 km.
+// jungtis ties 0.999-1.034 km), todėl ritės pabaigos ieškome, o ne darome prielaidos.
+// Realūs failai (patikrinta su 171 matavimu iš kelių prietaisų) turi DU variantus:
+//  - 'absolute': event'ų atstumai matuojami nuo OTDR prievado, ritės jungtis yra
+//    atskiras reflektyvus event'as ties ~1.0 km (pvz. SML_KLP_*);
+//  - 'relative': prietaisas pats nustatė nulį ritės gale - event'ų atstumai JAU
+//    skaičiuojami nuo ritės pabaigos (pirmas event'as = jungtis ties 0 km), o trasos
+//    x ašis lieka nuo prievado (pvz. Nemuno g. F*; galo event'as 18.04 km, o galo
+//    atspindys trasoje ties 19.06 km). Tokiu atveju event'ų stumti NEGALIMA.
+// Jei neaptinkama nei viena - nominalus 1.0 km.
 const LAUNCH_LINE_NOMINAL_KM = 1.0;
 const LAUNCH_LINE_WINDOW_KM = [0.95, 1.10];
-const LAUNCH_LINE_MIN_REFL_DB = -55; // silpnesnis atspindys nelaikomas ritės pabaiga
+const TRACE_JUNCTION_WINDOW_KM = [0.95, 1.12];
+const TRACE_JUNCTION_MIN_SPIKE_DB = 0.6;   // jungties atspindžio smailė virš fono
+const EVENT_TRACE_MATCH_KM = 0.06;         // event'o ir trasos smailės sutapimo riba
+
+// Ritės jungties smailė pačioje trasoje: ieškome staigiausio kilimo 0.95-1.12 km ruože.
+function findTraceJunction(trace) {
+    if (!trace || trace.length < 20) return null;
+    const [a, z] = TRACE_JUNCTION_WINDOW_KM;
+    let best = null;
+    for (let i = 0; i < trace.length - 3; i++) {
+        const x = trace[i].x;
+        if (x < a) continue;
+        if (x > z) break;
+        const rise = trace[i + 3].y - trace[i].y;
+        if (!best || rise > best.rise) best = { rise, i, riseX: x };
+    }
+    if (!best) return null;
+    let peak = best.i;
+    for (let j = best.i; j < trace.length && trace[j].x <= best.riseX + 0.12; j++) {
+        if (trace[j].y > trace[peak].y) peak = j;
+    }
+    // fonas - vidurkis prieš smailę (0.25-0.10 km)
+    const bg = trace.filter(p => p.x >= best.riseX - 0.25 && p.x <= best.riseX - 0.10);
+    if (!bg.length) return null;
+    const base = bg.reduce((s, p) => s + p.y, 0) / bg.length;
+    if (trace[peak].y - base < TRACE_JUNCTION_MIN_SPIKE_DB) return null;
+    return { riseX: best.riseX, peakX: trace[peak].x };
+}
 
 export function detectLaunchLineEndKm(sor) {
+    const junction = findTraceJunction(sor.trace);
     const cands = (sor.events || [])
         .filter(ev => typeof ev.originalDistance === 'number'
             && ev.originalDistance >= LAUNCH_LINE_WINDOW_KM[0]
             && ev.originalDistance <= LAUNCH_LINE_WINDOW_KM[1]
-            && ev.refl && ev.refl > LAUNCH_LINE_MIN_REFL_DB)
+            && ev.refl && ev.refl < 0)               // bet koks matomas atspindys
         .sort((a, b) => a.originalDistance - b.originalDistance);
-    return cands.length
-        ? { km: cands[0].originalDistance, detected: true }
-        : { km: LAUNCH_LINE_NOMINAL_KM, detected: false };
+    if (cands.length && (!junction || Math.abs(cands[0].originalDistance - junction.peakX) <= EVENT_TRACE_MATCH_KM)) {
+        return { km: cands[0].originalDistance, detected: true, mode: 'absolute' };
+    }
+    const first = (sor.events || [])[0];
+    if (junction && first && first.distance < 0.01) {
+        return { km: junction.riseX, detected: true, mode: 'relative' };
+    }
+    return { km: LAUNCH_LINE_NOMINAL_KM, detected: false, mode: 'nominal' };
 }
 
 // pataisyta
@@ -247,13 +286,17 @@ export function apply1kmCorrection(sors) {
         // minimalios tolerancijos; jis lieka kaip linijos pradžios (0 km) eventas.
         // Antraip (nominalus 1.0 km) naudojame senąją 0.03 km toleranciją.
         const BOUNDARY_TOLERANCE_KM = 0.03;
-        const tolKm = launch.detected ? 0.002 : BOUNDARY_TOLERANCE_KM;
-        const correctedEvents = sor.events
-            .filter(ev => ev.originalDistance >= offsetKm - tolKm - 1e-6)
-            .map(ev => ({
-                ...ev,
-                distance: Math.max(0, parseFloat((ev.originalDistance - offsetKm).toFixed(4)))
-            }));
+        const tolKm = launch.mode === 'absolute' ? 0.002 : BOUNDARY_TOLERANCE_KM;
+        // 'relative': event'ų atstumai jau skaičiuojami nuo ritės pabaigos - paliekame
+        // nepakeistus, o trasą stumiame, kad ji sutaptų su jais.
+        const correctedEvents = launch.mode === 'relative'
+            ? sor.events.map(ev => ({ ...ev }))
+            : sor.events
+                .filter(ev => ev.originalDistance >= offsetKm - tolKm - 1e-6)
+                .map(ev => ({
+                    ...ev,
+                    distance: Math.max(0, parseFloat((ev.originalDistance - offsetKm).toFixed(4)))
+                }));
         const correctedTrace = sor.trace
             .filter(pt => pt.x >= offsetKm - 1e-6)
             .map(pt => ({
@@ -266,7 +309,8 @@ export function apply1kmCorrection(sors) {
             events: correctedEvents,
             trace: correctedTrace,
             range_km: correctedRange,
-            launch_line_km: offsetKm
+            launch_line_km: offsetKm,
+            launch_line_mode: launch.mode
         };
     });
 }
