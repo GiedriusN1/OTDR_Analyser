@@ -1162,6 +1162,10 @@ export function diagnoseSingle(sor) {
             gap: Math.round(lossRel.gapKm * 1000), pulse: sor.pulse_width, adz: Math.round(lossRel.adzKm * 1000)
         });
         const lossSev = sev => lossRel.reliable ? sev : (sev === 'critical' ? 'warning' : 'info');
+        // OTDR prijungimo (launch) artefakto zona (žr. 0 punktą): joje nuostoliai neišmatuojami -
+        // prietaiso paties paleidimo jungties atspindžio atsigavimas. Atspindžio patikra lieka,
+        // o nuostolio (suvirinimo / jungties / gainer) išvados čia nedaromos.
+        const inLaunchZone = (sor.launch_artifact_m || 0) > 0 && d <= sor.launch_artifact_m / 1000;
 
         // Tikras linijos galas – informacinis
         if (type === 'end') {
@@ -1214,7 +1218,7 @@ export function diagnoseSingle(sor) {
             // Jungties / sujungimo nuostolis: atspindinčio įvykio kritimas (anksčiau tik
             // rodytas lentelėje, bet netikrintas). Mažas atspindys + didelis kritimas
             // (pvz. mechaninis sujungimas) - kitokia rekomendacija nei nešvari jungtis.
-            if (loss > RULES.connector.warn) {
+            if (!inLaunchZone && loss > RULES.connector.warn) {
                 const critical = loss > RULES.connector.critical;
                 const limit = critical ? RULES.connector.critical : RULES.connector.warn;
                 const cleanReflection = refl < RULES.reflection.warn;
@@ -1251,7 +1255,7 @@ export function diagnoseSingle(sor) {
         }
 
         // Suvirinimai
-        if (type === 'splice') {
+        if (type === 'splice' && !inLaunchZone) {
             if (loss > RULES.splice.critical) {
                 diags.push({
                     sev: lossSev('critical'),
@@ -1270,7 +1274,7 @@ export function diagnoseSingle(sor) {
         }
 
         // Gainer artefaktas
-        if (loss < RULES.gain_artifact.threshold) {
+        if (!inLaunchZone && loss < RULES.gain_artifact.threshold) {
             diags.push({
                 sev: 'info',
                 category: t('diag_gainer') + ' @ ' + d.toFixed(3) + ' ' + t('unit_km'),
