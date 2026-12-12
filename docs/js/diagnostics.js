@@ -1,5 +1,5 @@
 import { RULES } from './rules.js';
-import { effectiveOrlWarn, eventLossReliability, detectSaturation, findSignalBeyondDeclaredEnd } from './event-quality.js';
+import { effectiveOrlWarn, eventLossReliability, detectSaturation, findSignalBeyondDeclaredEnd, fibreAttenuation } from './event-quality.js';
 import { state } from './state.js';
 import { t, isArtificial1kmEvent, apply1kmCorrection, formatWavelength, getClosestStandardWavelength, detectLaunchArtifactEnd } from './utils.js';
 import { detectNoiseOnset } from './advanced-diagnostics.js';
@@ -951,17 +951,10 @@ export function diagnoseSingle(sor) {
     // Vidutinis slopinimas (parser.js) skaičiuojamas per VISĄ ruožą, įskaitant suvirinimų/jungčių
     // nuostolius. Trumpoje linijoje (pvz. 1.3 km su trimis suvirinimais) jie gali sudaryti pusę
     // vertės, nors skaidulos slopinimas puikus. Skaičiuojame skaidulos slopinimą be įvykių.
-    let fibreAttOnly = null, evLossKm = 0, evSpanKm = 0;
-    {
-        const dzKm = (sor.launch_artifact_m || 0) / 1000;
-        const endKm = _declEnd ? _declEnd.distance : Math.max(0, ...(sor.events || []).map(e => e.distance));
-        evSpanKm = endKm - 0.05 - dzKm;
-        if (evSpanKm > 0.2 && att > 0) {
-            evLossKm = (sor.events || []).filter(e => e.distance > dzKm && e.distance < endKm - 0.05 && typeof e.loss === 'number')
-                .reduce((s, e) => s + e.loss, 0);
-            fibreAttOnly = att - evLossKm / evSpanKm;
-        }
-    }
+    const _fa = fibreAttenuation(sor);
+    const fibreAttOnly = _fa ? _fa.fibre : null, evLossKm = _fa ? _fa.evLossDb : 0, evSpanKm = _fa ? _fa.spanKm : 0;
+    // Norma vertinama PAČIAI skaidulai (be suvirinimų); jei jos apskaičiuoti negalima - paprastas vidurkis.
+    const attEval = fibreAttOnly !== null ? fibreAttOnly : att;
     // Kai sor.unreliable_from_km nustatytas IR NESUTAMPA su deklaruotu galu
     // (t.y. tikra problema, ne normali triukšmo uodega po galo), avg_attenuation
     // gali būti 0 ne todėl, kad slopinimas realiai nulinis, o todėl, kad jo
@@ -971,7 +964,7 @@ export function diagnoseSingle(sor) {
     // patikimas, tad normalus slopinimo vertinimas turi vykti kaip įprastai.
     if (typeof sor.unreliable_from_km === 'number' && !onsetConfirmsRealEnd) {
         // 0c pranešimas jau paaiškino situaciją - papildomo nereikia.
-    } else if (att > lim.max && fibreAttOnly !== null && fibreAttOnly <= lim.max) {
+    } else if (att > lim.max + RULES.attenuation_tolerance && fibreAttOnly !== null && fibreAttOnly <= lim.max + RULES.attenuation_tolerance) {
         // Vidurkį viršija suvirinimų/jungčių nuostoliai (trumpoje linijoje jie sudaro didelę dalį),
         // o pati skaidulos slopinimas normos neviršija - įvykiai vertinami atskirai.
         diags.push({
@@ -981,26 +974,35 @@ export function diagnoseSingle(sor) {
             rec: t('rec_none'),
             weight: 0
         });
-    } else if (att > lim.max * 1.5) {
+    } else if (attEval > lim.max * 1.5) {
         diags.push({
             sev: 'critical',
             category: t('diag_attenuation'),
-            msg: t('diag_attenuation_critical', { att: att.toFixed(3), max: lim.max, wl: formatWavelength(sor.wavelength) }),
+            msg: t('diag_attenuation_critical', { att: attEval.toFixed(3), max: lim.max, wl: formatWavelength(sor.wavelength) }),
             rec: t('rec_check_splices')
         });
-    } else if (att > lim.max) {
+    } else if (attEval > lim.max + RULES.attenuation_tolerance) {
         diags.push({
             sev: 'warning',
             category: t('diag_attenuation'),
-            msg: t('diag_attenuation_warning', { att: att.toFixed(3), max: lim.max, wl: formatWavelength(sor.wavelength) }),
+            msg: t('diag_attenuation_warning', { att: attEval.toFixed(3), max: lim.max, wl: formatWavelength(sor.wavelength) }),
             rec: t('rec_check_splices_detail')
+        });
+    } else if (attEval > lim.max) {
+        // Ribinis: viršija normą mažiau nei matavimo paklaida - pastaba be baudos
+        diags.push({
+            sev: 'info',
+            category: t('diag_attenuation'),
+            msg: t('diag_attenuation_borderline', { att: attEval.toFixed(3), max: lim.max, tol: RULES.attenuation_tolerance, wl: formatWavelength(sor.wavelength) }),
+            rec: t('rec_none'),
+            weight: 0
         });
     } else {
         // Geras slopinimas – informacinis pranešimas
         diags.push({
             sev: 'info',
             category: t('diag_attenuation'),
-            msg: 'Vidutinis slopinimas: ' + att.toFixed(3) + ' dB/km prie ' + formatWavelength(sor.wavelength) + ' nm. (Norma: ≤ ' + lim.max + ' dB/km)',
+            msg: 'Vidutinis slopinimas' + (fibreAttOnly !== null ? ' (skaidula be suvirinimų)' : '') + ': ' + attEval.toFixed(3) + ' dB/km prie ' + formatWavelength(sor.wavelength) + ' nm. (Norma: ≤ ' + lim.max + ' dB/km)',
             rec: 'Vidutinis slopinimas atitinka normą.'
         });
     }
@@ -1652,6 +1654,7 @@ export function diagnoseAll(sors) {
                     wavelength: s.wavelength,
                     lengthKm,
                     avg_attenuation: s.avg_attenuation || 0,
+                    fibre_attenuation: (fibreAttenuation(s) || {}).fibre ?? (s.avg_attenuation || 0),
                     orl: s.orl || 0,
                     total_loss: s.total_loss || 0,
                 }];

@@ -15,6 +15,9 @@ export const RULES = {
         1625: { max: 0.25, warn: 0.22 },
         default: { max: 0.35, warn: 0.30 },
     },
+    // Slopinimo matavimo paklaida: skaidulos slopinimas iki tiek virš normos (dB/km) laikomas ribiniu -
+    // rodoma pastaba be baudos, nes tokio skirtumo matavimas pats nepatikimas.
+    attenuation_tolerance: 0.01,
     orl: { critical: 27, warn: 32 },
     // ORL fizikinis modelis (Listvin, "Рефлектометрия оптических волокон", 2005, 3.20):
     // ORL = -10·lg(S·αs·L_eff + R_end·e^(-2αL)). Realūs failai (399 matavimų) yra
@@ -115,15 +118,15 @@ export const RULES = {
         apc: { good: -60, warn: -50, critical: -45 },
         ghost: { trigger_reflectance: -35, amplitude_ratio_max: 0.85 },
     },
-    // Minimali vidurkinimo (averaging) trukmė sekundėmis pagal linijos ilgį. Pagal OTDR mokymų ekspertą
-    // iki 30 km pakanka 5-10 s, ilgesnis vidurkinimas nieko nepagerina (triukšmas krinta tik ~sqrt(t)).
-    // Virš 30 km ekspertas nekalbėjo; pagal tą patį principą (sqrt(t)) imama 10 s.
     // Ruožo (segmento) slopinimo pranešimas rodomas tik jei ruožas praranda bent tiek dB DAUGIAU nei
     // leidžia norma (pagal slopinimo normą ir ruožo ilgį). Trumpame (pvz. 0.1 km) lange keli šimtosios dB
-    // yra triukšmas, o ne "3x viršijama norma".
-    // Iškart po OTDR paleidimo zonos (atsigavimo šleifas) laukiama dvigubai daugiau.
+    // yra triukšmas, o ne "3x viršijama norma". Iškart po OTDR paleidimo zonos (atsigavimo šleifas)
+    // laukiama dvigubai daugiau.
     segment_min_excess_db: 0.05,
     segment_min_excess_after_dz_db: 0.10,
+    // Minimali vidurkinimo (averaging) trukmė sekundėmis pagal linijos ilgį. Iki 30 km - pagal OTDR
+    // mokymų ekspertą pakanka 5-10 s (triukšmas krinta tik ~sqrt(t)). Virš 30 km - PRIELAIDA (10 s),
+    // nepatvirtinta: EXFO AN194 nurodo, kad ilgas vidurkinimas didina dinaminį diapazoną ilgoms linijoms.
     measurement_quality: {
         averaging_min_s: [{ max_km: 30, min_s: 5 }, { max_km: Infinity, min_s: 10 }]
     },
@@ -141,7 +144,7 @@ export const RULES = {
     },
 
     // ── PRIĖMIMO (acceptance) RIBOS – naujai sumontuotų/pervirintų movų vertinimui ──
-    // TODO: ribos šiuo metu = tos pačios kaip bendra RULES.splice (placeholder).
+    // TODO: paderinti pagal įmonės priėmimo standartą (ribos 0.25/0.10 dB - laikinos).
     // Paderinkite pagal savo įmonės priėmimo standartą (dažnai griežtesnis nei
     // bendra eksploatacijos norma, pvz. 0.10/0.30 dB vietoj 0.20/0.50 dB).
     acceptance: {

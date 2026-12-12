@@ -123,6 +123,24 @@ function _linFit(pts) {
  * Naudojama, kai prietaiso nurodytas nuostolis nepatikimas (pvz. 0.00 'E' įvykiui).
  * @returns {number|null}
  */
+// Pačios skaidulos slopinimas BE suvirinimų/jungčių nuostolių. Norma (pvz. 0.25 dB/km ties 1550 nm)
+// taikoma skaidulai; suvirinimai ir jungtys vertinami atskirai savo ribomis. Trumpoje linijoje
+// (pvz. 1.3 km su trimis suvirinimais) jų nuostoliai sudaro didelę vidurkio dalį. Grąžina null, jei
+// ruožas per trumpas patikimam skaičiavimui (tada naudojamas paprastas vidurkis).
+export function fibreAttenuation(sor) {
+    const att = sor.avg_attenuation || 0;
+    const events = sor.events || [];
+    if (att <= 0 || !events.length) return null;
+    const dzKm = (sor.launch_artifact_m || 0) / 1000;
+    const declEnd = events.find(e => e.typeStr && e.typeStr.length > 1 && e.typeStr[1] === 'E');
+    const endKm = declEnd ? declEnd.distance : Math.max(...events.map(e => e.distance));
+    const spanKm = endKm - 0.05 - dzKm;   // tas pats ruožas kaip parser.js avg_attenuation
+    if (spanKm <= 0.2) return null;
+    const evLossDb = events.filter(e => e.distance > dzKm && e.distance < endKm - 0.05 && typeof e.loss === 'number')
+        .reduce((s, e) => s + e.loss, 0);
+    return { fibre: att - evLossDb / spanKm, evLossDb, spanKm };
+}
+
 export function traceStepLoss(trace, x, adzKm) {
     const before = _linFit(trace.filter(p => p.x >= x - 0.6 && p.x <= x - 0.05));
     const from = x + Math.max(0.15, adzKm) + 0.1;

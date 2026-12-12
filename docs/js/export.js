@@ -776,7 +776,7 @@ export async function exportFolderSummaryPdf() {
     // Slopinimas ir ORL vertinami NEPRIKLAUSOMAI (atskiruose stulpeliuose) - kad
     // gera bangos ilgio reikšmė nebūtų klaidingai paraudoninama vien todėl, kad
     // TO PATIES matavimo kito rodiklio (pvz. ORL) reikšmė bloga.
-    const isAttBad = s => s.avg_attenuation > (RULES.attenuation[s.wavelength] || RULES.attenuation.default).max;
+    const isAttBad = s => s.fibre_attenuation > (RULES.attenuation[s.wavelength] || RULES.attenuation.default).max + RULES.attenuation_tolerance;
     const isOrlBad = s => !state.ignoreOrl && s.orl > 0 && s.orl < RULES.orl.warn;
     const badStyle = { textColor: [190, 30, 30], fontStyle: 'bold' };
 
@@ -838,7 +838,7 @@ export async function exportFolderSummaryPdf() {
 
         const wlRows = wlStats.length ? wlStats.map(s => ([
             { content: formatWavelength(s.wavelength) + ' nm' },
-            { content: s.avg_attenuation.toFixed(3), styles: isAttBad(s) ? badStyle : {} },
+            { content: s.fibre_attenuation.toFixed(3), styles: isAttBad(s) ? badStyle : {} },
             { content: s.orl ? s.orl.toFixed(1) : '—', styles: isOrlBad(s) ? badStyle : {} },
         ])) : [[{ content: '—' }, { content: '—' }, { content: '—' }]];
 
