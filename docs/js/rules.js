@@ -40,6 +40,9 @@ export const RULES = {
     },
     // Atspindžio smailės prisotinimas: plokščia viršūnė (≥ 1 impulso ilgio),
     // aukšta virš fono. Tada rodomas atspindys yra tik apatinė riba.
+    // Paleidimo (launch) artefakto šleifas laikomas per ilgu (bloga OTDR jungtis), jei jis ilgesnis už
+    // teorinę mirtinąją zoną (žr. estimateAdzKm) bent tiek kartų IR bent tiek metrų.
+    launch_tail: { ratio: 2, min_excess_m: 15 },
     saturation: { min_amp_db: 6, min_plateau_pulse_ratio: 1.0, flat_tol_db: 0.03 },
     splice: { critical: 0.50, warn: 0.20, typical: 0.05 },
     connector: { critical: 1.00, warn: 0.50 },

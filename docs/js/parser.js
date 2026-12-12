@@ -426,6 +426,7 @@ export function parseSOR(buffer, filename, relpath) {
 				
 let avgAtt = 0;
 let launchArtifactEndKm = 0;
+let launchArtifactFound = false;
 let calculatedTotalLoss = null;
 let calculatedTotalLossEndKm = null;
 if (traceData.length > 10) {
@@ -435,6 +436,7 @@ if (traceData.length > 10) {
         // ir diagnostics.js segmentų analizėje bei pranešime, kad abu sutaptų.
         const artifact = detectLaunchArtifactEnd(traceData, fxd.pulseWidth, fxd.ior);
         launchArtifactEndKm = artifact.endKm;
+        launchArtifactFound = !!artifact.found;
 
         // SVARBI PATAISA: baigiame skaičiavimą PRIEŠ paskutinį įvykį (paprastai
         // tikras linijos galas su Fresnel/APC atspindžiu), o NE ties 90% viso
@@ -543,6 +545,7 @@ if (traceData.length > 10) {
             range_km: rangeKm,
             avg_attenuation: Math.round(avgAtt * 10000) / 10000,
             launch_artifact_m: Math.round(launchArtifactEndKm * 1000),
+            launch_artifact_found: launchArtifactFound,
             total_loss: summary.totalLoss || 0,
             total_loss_end_km: (typeof summary.totalLossEndKm === 'number') ? summary.totalLossEndKm : null,
             // Ar prietaiso pateiktas total_loss apima VISĄ REALIĄ liniją.

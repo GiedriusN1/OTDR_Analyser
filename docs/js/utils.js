@@ -421,7 +421,7 @@ export function detectLaunchArtifactEnd(trace, pulseWidthNs, ior) {
             if (stableCount === 1) lastStableX = p1.x;
             if (stableCount >= NEED_STABLE) {
                 const endKm = Math.max(formulaFloorKm, lastStableX);
-                return { endKm, endM: Math.round(endKm * 1000), formulaFloorKm };
+                return { endKm, endM: Math.round(endKm * 1000), formulaFloorKm, found: true };
             }
         } else {
             stableCount = 0;
@@ -430,7 +430,7 @@ export function detectLaunchArtifactEnd(trace, pulseWidthNs, ior) {
 
     // Nepavyko rasti stabilaus taško per MAX_SEARCH_KM - naudojame konservatyvią numatytąją reikšmę
     const endKm = Math.min(MAX_SEARCH_KM, Math.max(formulaFloorKm, MAX_SEARCH_KM * 0.5));
-    return { endKm, endM: Math.round(endKm * 1000), formulaFloorKm };
+    return { endKm, endM: Math.round(endKm * 1000), formulaFloorKm, found: false };
 }
 
 // Realus linijos pasiekiamas atstumas (deklaruotas galas, arba, jei jo nėra,

@@ -1,5 +1,5 @@
 import { RULES } from './rules.js';
-import { effectiveOrlWarn, eventLossReliability, detectSaturation, findSignalBeyondDeclaredEnd, fibreAttenuation } from './event-quality.js';
+import { effectiveOrlWarn, eventLossReliability, detectSaturation, findSignalBeyondDeclaredEnd, fibreAttenuation, estimateAdzKm } from './event-quality.js';
 import { state } from './state.js';
 import { t, isArtificial1kmEvent, apply1kmCorrection, formatWavelength, getClosestStandardWavelength, detectLaunchArtifactEnd } from './utils.js';
 import { detectNoiseOnset } from './advanced-diagnostics.js';
@@ -844,7 +844,25 @@ export function diagnoseSingle(sor) {
     // ilgesnis nei 20 m, informuojame vartotoją - ši zona NEVERTINAMA nei
     // vidutinio slopinimo skaičiavime, nei segmentų defektų paieškoje.
     const artifactM = sor.launch_artifact_m || 0;
-    if (artifactM > 20) {
+    // Teorinė mirtinoji zona pagal impulsą ir pirmos jungties atspindį (-50 dB, jei atspindžio nėra).
+    const _ev0 = (sor.events || [])[0];
+    const _ev0Refl = (!state.has1kmLine && _ev0 && _ev0.distance < 0.001 && typeof _ev0.refl === 'number' && _ev0.refl < 0) ? _ev0.refl : null;
+    const theoryDzM = estimateAdzKm(sor.pulse_width, sor.ior, _ev0Refl !== null ? _ev0Refl : -50) * 1000;
+    // Jei detektorius stabilaus taško nerado, artefakto ilgis yra tik numatytoji reikšmė - ja nesiremiame.
+    const launchTailLong = sor.launch_artifact_found !== false && artifactM > theoryDzM * RULES.launch_tail.ratio && (artifactM - theoryDzM) >= RULES.launch_tail.min_excess_m;
+    const firstReflFlagged = _ev0Refl !== null && _ev0Refl > RULES.reflection.warn;
+    const launchTailNote = launchTailLong
+        ? ' ' + t('diag_launch_tail_long_msg', { art: Math.round(artifactM), theory: Math.round(theoryDzM) }) : '';
+    if (launchTailLong && !firstReflFlagged) {
+        // Atspindys atrodo normalus, bet šleifas ilgesnis nei teorija leidžia - vis tiek tikėtina bloga jungtis
+        diags.push({
+            sev: 'warning',
+            category: t('diag_launch_tail_long'),
+            msg: t('diag_launch_tail_long_msg', { art: Math.round(artifactM), theory: Math.round(theoryDzM) }),
+            rec: t('rec_clean_otdr_port'),
+            weight: 0
+        });
+    } else if (artifactM > 20) {
         // Jei vartotojas JAU pažymėjo, kad dirbtinė (launch) linija naudota
         // (state.has1kmLine), rekomenduoti "naudokite dirbtinę liniją" būtų
         // beprasmiška/prieštaringa - ji jau naudojama. Tokiu atveju vietoj to
@@ -1170,7 +1188,7 @@ export function diagnoseSingle(sor) {
                 diags.push({
                     sev: 'critical',
                     category: '🔌 Pirmos jungties atspindys @ ' + ev.distance.toFixed(3) + ' ' + t('unit_km'),
-                    msg: 'Pirmos (OTDR prievado) jungties atspindys ' + refl0.toFixed(1) + ' dB viršija kritinę ribą (' + RULES.reflection.critical + ' dB) - tikėtina nešvarus arba pažeistas OTDR prievadas ar pirmas patch kabelis. Tai matavimo sąrankos klausimas, todėl linijos balo neatima.',
+                    msg: 'Pirmos (OTDR prievado) jungties atspindys ' + refl0.toFixed(1) + ' dB viršija kritinę ribą (' + RULES.reflection.critical + ' dB) - tikėtina nešvarus arba pažeistas OTDR prievadas ar pirmas patch kabelis. Tai matavimo sąrankos klausimas, todėl linijos balo neatima.' + launchTailNote,
                     rec: 'Nuvalyti OTDR prievadą ir pirmo patch kabelio jungtį. Patikrinti mikroskopu.',
                     weight: 0
                 });
@@ -1178,7 +1196,7 @@ export function diagnoseSingle(sor) {
                 diags.push({
                     sev: 'warning',
                     category: '🔌 Pirmos jungties atspindys @ ' + ev.distance.toFixed(3) + ' ' + t('unit_km'),
-                    msg: 'Pirmos (OTDR prievado) jungties atspindys ' + refl0.toFixed(1) + ' dB viršija normos ribą (' + RULES.reflection.warn + ' dB) - verta nuvalyti profilaktiškai. Tai matavimo sąrankos klausimas, todėl linijos balo neatima.',
+                    msg: 'Pirmos (OTDR prievado) jungties atspindys ' + refl0.toFixed(1) + ' dB viršija normos ribą (' + RULES.reflection.warn + ' dB) - verta nuvalyti profilaktiškai. Tai matavimo sąrankos klausimas, todėl linijos balo neatima.' + launchTailNote,
                     rec: 'Nuvalyti OTDR prievadą ir pirmo patch kabelio jungtį.',
                     weight: 0
                 });
