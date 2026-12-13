@@ -94,6 +94,30 @@ function isGhostEvent(ev, events, rangeKm) {
  * įrangos" ir pan.) iš vien paties atspindžio negalima 100% atskirti - todėl
  * formuluotės vartoja "tikėtina", ne kategoriškus teiginius.
  */
+// Galo atspindžio juostos lentelei „Naudotos ribos“ (web + PDF). Eilės tvarka: nuo stipriausio
+// atspindžio. `from` = stipresnė riba, `to` = silpnesnė (dB); null = atviras kraštas.
+// Tekstai: translations.js, raktai end_band_<id>_name / end_band_<id>_meaning.
+export function endReflectionBands() {
+    const er = RULES.diagnostics.end_reflection, apc = RULES.diagnostics.apc;
+    return [
+        { id: 'open_glass', from: null, to: er.open_glass },
+        { id: 'open_pc', from: er.open_glass, to: er.open_pc },
+        { id: 'break_or_pc', from: er.open_pc, to: er.break_or_pc },
+        { id: 'upc', from: er.break_or_pc, to: apc.critical },
+        { id: 'good_upc', from: apc.critical, to: apc.good },
+        { id: 'apc', from: apc.good, to: null },
+        { id: 'none', from: undefined, to: undefined }
+    ];
+}
+
+// Juostos tekstas lentelei: „-14 … -20 dB“, „> -14 dB“, „< -60 dB“, „nėra aiškaus piko“.
+export function endBandRange(b) {
+    if (b.from === undefined) return t('label_end_refl_none');
+    if (b.from === null) return '> ' + b.to + ' dB';
+    if (b.to === null) return '< ' + b.from + ' dB';
+    return b.from + ' … ' + b.to + ' dB';
+}
+
 export function describeEndOfFiber(refl) {
     // refl === 0 šiame kode reiškia "atspindys NEPASTEBĖTAS" (ne "0dB stiprus
     // atspindys") - dažnai reikškia, kad signalas tiesiog nuslopo iki triukšmo
@@ -105,19 +129,19 @@ export function describeEndOfFiber(refl) {
             detail: 'Signalas nuslopo iki triukšmo ribos be diskretaus atspindžio piko. Tikėtina: labai geras indekso suderinimas (index-matching gel), stiprus išsklaidymas (pvz. sulaužyta/susmulkėjusi skaidula) arba pasiekta OTDR matavimo diapazono riba.',
         };
     }
-    if (refl > -14) {
+    if (refl > RULES.diagnostics.end_reflection.open_glass) {
         return {
             label: 'Atviras skaidulos galas (stiklas–ora)',
             detail: 'Labai stiprus atspindys (' + refl.toFixed(1) + ' dB) atitinka šviežio, neapsaugoto stiklo-oro pūvio Frenelio atspindį. Tikėtina: atviras nulūžtas arba nupjautas kabelio galas, PC jungtis be dangtelio.',
         };
     }
-    if (refl > -20) {
+    if (refl > RULES.diagnostics.end_reflection.open_pc) {
         return {
             label: 'Atviras kabelio galas su PC jungtimi',
             detail: 'Stiprus atspindys (' + refl.toFixed(1) + ' dB) būdingas atviram, neprijungtam PC (physical contact) tipo jungties galui.',
         };
     }
-    if (refl > -30) {
+    if (refl > RULES.diagnostics.end_reflection.break_or_pc) {
         return {
             label: 'Atviras nulūžtas galas arba PC jungtis prie įrangos',
             detail: 'Vidutinis atspindys (' + refl.toFixed(1) + ' dB) - tikėtina arba nužulniai/nelygiai nulūžęs kabelio galas, arba PC jungtis, prijungta prie įrangos (kiek užterlĕjusi arba ne visai standartinė).',
@@ -1239,7 +1263,7 @@ export function diagnoseSingle(sor) {
             diags.push({
                 sev: 'info',
                 category: endInfo.label + ' @ ' + d.toFixed(3) + ' ' + t('unit_km'),
-                msg: endInfo.detail + ' (Atstumas: ' + d.toFixed(3) + ' km, atspindys: ' + refl.toFixed(1) + ' dB.)',
+                msg: endInfo.detail + ' (Atstumas: ' + d.toFixed(3) + ' km, atspindys: ' + refl.toFixed(1) + ' dB.) ' + t('diag_end_see_table'),
                 rec: 'Jei tai neplanuotas galas – patikrinti movą arba ODF.'
             });
             continue;

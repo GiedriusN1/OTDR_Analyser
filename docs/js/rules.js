@@ -119,6 +119,10 @@ export const RULES = {
             recommendation_lt: 'Patikrinti movą arba ODF ties nurodytu atstumu.',
         },
         apc: { good: -60, warn: -50, critical: -45 },
+        // Linijos GALO atspindžio juostos (dB, stipresnis = arčiau 0): tik paaiškinimui, ką galas
+        // tikriausiai yra - jokio balo neatima. Žemesnės juostos ribos naudoja apc.critical / apc.good.
+        // Tai euristika (Frenelio stiklas-ora ≈ -14 dB; švari prijungta jungtis dažniausiai -30...-60 dB).
+        end_reflection: { open_glass: -14, open_pc: -20, break_or_pc: -30 },
         ghost: { trigger_reflectance: -35, amplitude_ratio_max: 0.85 },
     },
     // Ruožo (segmento) slopinimo pranešimas rodomas tik jei ruožas praranda bent tiek dB DAUGIAU nei

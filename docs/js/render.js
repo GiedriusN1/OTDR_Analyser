@@ -2,7 +2,7 @@ import { state } from './state.js';
 import { RULES } from './rules.js';
 import { WL_COLORS } from './config.js';
 import { t, toast, filterEvents, apply1kmCorrection, formatWavelength, getClosestStandardWavelength, escapeHtml } from './utils.js';
-import { classifyEvent, consolidateEvents, stripWavelengthSuffix, commentForEvent, diagnoseAll } from './diagnostics.js';
+import { classifyEvent, consolidateEvents, stripWavelengthSuffix, commentForEvent, diagnoseAll, endReflectionBands, endBandRange } from './diagnostics.js';
 import { analyzeCableWide, extractFiberId } from './fiber-analysis.js';
 import { detectGhostReflections, annotateLaunchZoneAmbiguity, annotateNoiseZoneEvents, checkExpectedWdmCount, recommendApcIfManyGhosts } from './advanced-diagnostics.js';
 import { assessMeasurementQuality } from './measurement-quality.js';
@@ -533,6 +533,14 @@ function renderThresholdsTable() {
             '<tr><td>' + ratio + '</td><td class="mono">' + cfg.loss + ' dB</td><td class="mono">' + cfg.tol + ' dB</td></tr>'
         ).join('') +
         '</tbody></table>' +
+
+        '<div style="font-weight:600;margin:8px 0 3px;text-transform:uppercase;letter-spacing:.05em;font-size:10px;">' + t('label_end_refl_title') + '</div>' +
+        '<table class="cmp-table" style="table-layout:fixed;width:100%"><colgroup><col style="width:22%"><col style="width:78%"></colgroup><thead><tr><th>' + t('label_end_refl_col_refl') + '</th><th>' + t('label_end_refl_col_meaning') + '</th></tr></thead><tbody>' +
+        endReflectionBands().map(b =>
+            '<tr><td class="mono">' + endBandRange(b) + '</td><td><b>' + t('end_band_' + b.id + '_name') + '.</b> ' + t('end_band_' + b.id + '_meaning') + '</td></tr>'
+        ).join('') +
+        '</tbody></table>' +
+        '<div style="margin-top:3px;font-size:10px;">' + t('label_end_refl_note') + '</div>' +
 
         '<div style="margin-top:8px;font-size:10px;">' + t('label_thresholds_standard') + ': ' + (RULES.standard || 'ITU-T G.652D') + ' (v' + (RULES.version || '-') + ')</div>' +
         '</div></details>';

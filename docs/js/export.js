@@ -1,6 +1,6 @@
 import { state } from './state.js';
 import { toast, t, getLang, formatWavelength, getClosestStandardWavelength, filterEvents } from './utils.js';
-import { classifyEvent, consolidateEvents, stripWavelengthSuffix, issueKey } from './diagnostics.js';
+import { classifyEvent, consolidateEvents, stripWavelengthSuffix, issueKey, endReflectionBands, endBandRange } from './diagnostics.js';
 import { analyzeCableWide } from './fiber-analysis.js';
 import { apply1kmCorrection } from './utils.js';
 import { RULES } from './rules.js';
@@ -471,10 +471,26 @@ export async function exportPdf() {
         alternateRowStyles: { fillColor: [242, 246, 245] },
         tableWidth: 'auto'
     });
+    // Kabelio galo atspindžio juostos (ką reiškia atspindžio dydis gale)
+    doc.autoTable({
+        startY: (doc.lastAutoTable.finalY || 19) + 8,
+        margin: { left: 8, right: 8 },
+        head: [[t('label_end_refl_col_refl'), t('label_end_refl_title')]],
+        body: endReflectionBands().map(b => [endBandRange(b), t('end_band_' + b.id + '_name') + '. ' + t('end_band_' + b.id + '_meaning')]),
+        styles: {
+            fillColor: [255, 255, 255], textColor: [30, 32, 40], lineColor: [210, 213, 220],
+            lineWidth: 0.1, fontSize: 9, cellPadding: 2.2, font: tableFont, overflow: 'linebreak'
+        },
+        headStyles: { fillColor: [0, 150, 120], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 9, font: tableFont },
+        alternateRowStyles: { fillColor: [242, 246, 245] },
+        columnStyles: { 0: { cellWidth: 32 } },
+        tableWidth: 'auto'
+    });
     doc.setTextColor(90, 90, 100);
     doc.setFontSize(8);
     doc.setFont(tableFont, 'normal');
-    doc.text(t('label_thresholds_standard') + ': ' + (RULES.standard || 'ITU-T G.652D') + ' (v' + (RULES.version || '-') + ')', 14, (doc.lastAutoTable.finalY || 19) + 5);
+    doc.text(t('label_end_refl_note'), 8, (doc.lastAutoTable.finalY || 19) + 5, { maxWidth: 190 });
+    doc.text(t('label_thresholds_standard') + ': ' + (RULES.standard || 'ITU-T G.652D') + ' (v' + (RULES.version || '-') + ')', 8, (doc.lastAutoTable.finalY || 19) + 14);
 
     // ── Antras puslapis: Diagnostika ──
     // "Failas" stulpelis: cross_wl pranešimams (apima kelias bangas) rodome visus grupės
