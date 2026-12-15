@@ -183,7 +183,13 @@ export function commentForEvent(ev, type, macrobendMatch) {
         // Neutralus formulavimas abiem poros pusėms - šis event'as gali būti TIEK
         // didesnio, TIEK mažesnio nuostolio pusė (kitos bangos ilgio event'as
         // gali rodyti didesnį arba mažesnį nuostolį toje pačioje pozicijoje).
-        return 'Šioje pozicijoje λ palyginimas rado makrolenkimo požymį (kito bangos ilgio nuostolis toje pat vietoje ženkliai skiriasi - žr. λ palyginimo skiltį) - tikėtina, kad ' + loss.toFixed(3) + ' dB nuostolis čia yra NE suvirinimo defektas, o lenkimo/spaudimo pasekmė. Netikslinga pervirinti movoje - patikrinti, ar kabelis šioje vietoje nesulenktas/nesuspaustas.';
+        // macrobendMatch gali būti objektas {pair:{1310, 1550}} (konkrečios bangos ir jų nuostoliai
+        // iš λ palyginimo) arba tiesiog true (tada bendras formulavimas).
+        const pair = macrobendMatch && macrobendMatch.pair;
+        const what = pair
+            ? 'nuostolis 1550 nm bangoje (' + pair[1550].toFixed(3) + ' dB) ženkliai didesnis nei 1310 nm (' + pair[1310].toFixed(3) + ' dB)'
+            : 'kito bangos ilgio nuostolis toje pat vietoje ženkliai skiriasi';
+        return 'Šioje pozicijoje λ palyginimas rado makrolenkimo požymį (' + what + ' - žr. λ palyginimo skiltį) - tikėtina, kad nuostolis čia yra NE suvirinimo defektas, o lenkimo/spaudimo pasekmė. Netikslinga pervirinti movoje - patikrinti, ar kabelis šioje vietoje nesulenktas/nesuspaustas.';
     }
     switch (type) {
         case 'launch':
@@ -1486,7 +1492,8 @@ export function diagnoseCrossWl(byWl) {
                     rec: t('rec_bend_point', { dist: ev1550.distance.toFixed(3) }),
                     edu: 'bend_point',
                     _class: 'macrobend_point',
-                    _distance: ev1550.distance
+                    _distance: ev1550.distance,
+                    _pair: { 1310: loss1310, 1550: loss1550 }
                 });
             } else if (ratio > cmp.event_ratio_threshold && loss1550 > 1.5) {
                 // Jei > 1.5 dB – critical su kaukole
@@ -1497,7 +1504,8 @@ export function diagnoseCrossWl(byWl) {
                     rec: t('rec_bend_point', { dist: ev1550.distance.toFixed(3) }),
                     edu: 'bend_point',
                     _class: 'macrobend_point',
-                    _distance: ev1550.distance
+                    _distance: ev1550.distance,
+                    _pair: { 1310: loss1310, 1550: loss1550 }
                 });
             } else if (ratio > cmp.event_ratio_threshold && loss1550 > 0.3) {
                 diags.push({
@@ -1507,7 +1515,8 @@ export function diagnoseCrossWl(byWl) {
                     rec: t('rec_bend_point', { dist: ev1550.distance.toFixed(3) }),
                     edu: 'bend_point',
                     _class: 'macrobend_point',
-                    _distance: ev1550.distance
+                    _distance: ev1550.distance,
+                    _pair: { 1310: loss1310, 1550: loss1550 }
                 });
             }
         }

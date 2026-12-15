@@ -428,7 +428,7 @@ const wlSpans = showWavelength ? [...new Set(g.events.map(e => e.wl))].sort().ma
                 if (!points.length) return;
                 Object.values(g.files || {}).forEach(fname => {
                     if (!macrobendByFile[fname]) macrobendByFile[fname] = [];
-                    macrobendByFile[fname].push(...points.map(p => p._distance));
+                    macrobendByFile[fname].push(...points.map(p => ({ d: p._distance, pair: p._pair })));
                 });
             });
 
@@ -439,7 +439,7 @@ const wlSpans = showWavelength ? [...new Set(g.events.map(e => e.wl))].sort().ma
                 const mbDistances = macrobendByFile[file] || [];
                 const tableRows = list.map((e, i) => {
                     const lc = e.loss > RULES.splice.critical ? 'loss-bad' : e.loss > RULES.splice.warn ? 'loss-warn' : 'loss-ok';
-                    const mbMatch = mbDistances.some(d => Math.abs(d - e.distance) < RULES.wavelength_comparison.event_distance_tolerance);
+                    const mbMatch = mbDistances.find(p => Math.abs(p.d - e.distance) < RULES.wavelength_comparison.event_distance_tolerance);
                     const comment = commentForEvent(e, e.type, mbMatch);
                     // Rodome eilės numerį pagal DABAR matomą (po 1km korekcijos
                     // filtravimo) sąrašą, o ne originalų SOR failo e.index - kitaip
