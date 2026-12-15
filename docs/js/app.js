@@ -162,6 +162,46 @@ function renderSidebar() {
     }
 }
 
+// ── Pastabų taikymas ir prisiminimas naršyklėje ──
+// Pirmenybė: originalDistance (fizinis atstumas) - stabilus net jei parsavimo/klasifikavimo
+// kodas pasikeitė ir dėl to pasikeitė aptiktų event'ų kiekis tame pačiame faile.
+// Atsarginis variantas index - senų .notes.json (be originalDistance) atveju.
+// Grąžina, kiek anotacijų pritaikyta.
+function applyAnnotations(sor, annotations) {
+    const DIST_TOLERANCE_KM = 0.005;
+    let applied = 0;
+    (annotations || []).forEach(a => {
+        let ev = null;
+        if (typeof a.originalDistance === 'number') {
+            let bestDiff = DIST_TOLERANCE_KM;
+            for (const e of sor.events) {
+                const diff = Math.abs(e.originalDistance - a.originalDistance);
+                if (diff <= bestDiff) { bestDiff = diff; ev = e; }
+            }
+        }
+        if (!ev) ev = sor.events.find(e => e.index === a.index);
+        if (ev) {
+            if (a.overrideType) ev._overrideType = a.overrideType;
+            if (a.comment) ev._userComment = a.comment;
+            applied++;
+        }
+    });
+    return applied;
+}
+
+// Raktas: failo vardas + dydis (tas pats vardas skirtinguose aplankuose retai sutampa ir pagal dydį).
+const NOTES_LS_PREFIX = 'otdr_notes_v1:';
+function notesKey(fileName) {
+    const f = state.files.find(x => x.name === fileName);
+    return NOTES_LS_PREFIX + fileName + '|' + (f ? f.size : '');
+}
+function loadStoredNotes(key) {
+    try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; }
+}
+function storeNotes(fileName, payload) {
+    try { localStorage.setItem(notesKey(fileName), JSON.stringify(payload)); } catch (e) { /* pilna atmintis / uždrausta */ }
+}
+
 // ── Failų pridėjimas ──
 function handleFiles(fileList) {
     const sorFiles = [...fileList].filter(f => /\.sor$/i.test(f.name));
@@ -377,44 +417,31 @@ btnAnalyze.addEventListener('click', async () => {
         setProgress(85);
         setStatus(t('status_diagnosing'));
         state.parsed = parsed;
-        // ── Pastabų (.notes.json) pritaikymas ──
+        // ── Pastabų pritaikymas ──
+        // 1) .notes.json, pasirinkti kartu su .sor (turi pirmenybę);
+        // 2) kitu atveju - naršyklės atmintyje išsaugotos pastabos (naršyklė negali pati
+        //    perskaityti šalia .sor gulinčio .notes.json, jei jo nepasirinkta).
+        const notesApplied = new Set();
         if (state.notesFiles && state.notesFiles.length) {
             for (const nf of state.notesFiles) {
                 try {
-                    const txt = await nf.text();
-                    const data = JSON.parse(txt);
+                    const data = JSON.parse(await nf.text());
                     const sor = parsed.find(p => p.ok && p.file === data.sourceFile);
                     if (sor && Array.isArray(data.annotations)) {
-                        // Pirmenybė: originalDistance (fizinis atstumas) - stabilus
-                        // net jei parsavimo/klasifikavimo kodas pasikeitė ir dėl to
-                        // pasikeitė aptiktų event'ų kiekis/sąrašas tame pačiame
-                        // faile (patvirtinta realiu atveju - žr. commit istoriją).
-                        // Atsarginis variantas index - senų .notes.json failų,
-                        // išsaugotų prieš originalDistance lauko pridėjimą, atveju.
-                        const DIST_TOLERANCE_KM = 0.005;
-                        data.annotations.forEach(a => {
-                            let ev = null;
-                            if (typeof a.originalDistance === 'number') {
-                                let bestDiff = DIST_TOLERANCE_KM;
-                                for (const e of sor.events) {
-                                    const diff = Math.abs(e.originalDistance - a.originalDistance);
-                                    if (diff <= bestDiff) { bestDiff = diff; ev = e; }
-                                }
-                            }
-                            if (!ev) {
-                                ev = sor.events.find(e => e.index === a.index);
-                            }
-                            if (ev) {
-                                if (a.overrideType) ev._overrideType = a.overrideType;
-                                if (a.comment) ev._userComment = a.comment;
-                            }
-                        });
+                        applyAnnotations(sor, data.annotations);
+                        notesApplied.add(sor.file);
                     }
                 } catch (e) {
                     console.warn('Nepavyko pritaikyti pastabų failo ' + nf.name + ':', e.message);
                 }
             }
         }
+        let fromMemory = 0;
+        parsed.filter(p => p.ok && !notesApplied.has(p.file)).forEach(sor => {
+            const stored = loadStoredNotes(notesKey(sor.file));
+            if (stored && applyAnnotations(sor, stored.annotations)) fromMemory++;
+        });
+        if (fromMemory) toast('Pastabos pritaikytos iš naršyklės atminties: ' + fromMemory + ' fail.');
         state.diagnostics = diagnoseAll(ok);
         state.activeWls = new Set(ok.map(p => p.wavelength));
         setProgress(100);
@@ -461,7 +488,11 @@ btnNotes.addEventListener('click', async () => {
                 if (e._userComment) a.comment = e._userComment;
                 return a;
             });
-        if (!annotations.length) return;
+        if (!annotations.length) {
+            // Visos pastabos pašalintos - išvalome ir naršyklės atmintyje, kad senos neatsirastų vėl.
+            try { localStorage.removeItem(notesKey(sor.file)); } catch (e) { /* ignore */ }
+            return;
+        }
         // sor.path yra '__picked__/' + relPath (žr. parser.js) - relPath yra
         // TAS PATS raktas, kurį collectDirFiles() naudojo state.fileDirHandles
         // žemėlapyje, tad iš jo galime rasti TIKSLŲ paaplankį, kuriame yra šis
@@ -481,6 +512,8 @@ btnNotes.addEventListener('click', async () => {
         toast('Nėra jokių perrašymų ar pastabų eksportui', 'err');
         return;
     }
+    // Papildomai prisimename naršyklėje - kad kitą kartą atidarius vien .sor pastabos atsirastų pačios.
+    toExport.forEach(item => storeNotes(item.payload.sourceFile, item.payload));
     // Pirmenybė: 1) tikslus paaplankis, kuriame yra šis .sor failas (jei
     // pasirinkta per "Aplankas" / showDirectoryPicker) - įrašoma TIESIOGIAI,
     // be jokio dialogo. 2) showSaveFilePicker (Chrome/Edge) - vartotojas pats
