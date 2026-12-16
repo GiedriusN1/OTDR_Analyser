@@ -167,19 +167,22 @@ function renderSidebar() {
 // kodas pasikeitė ir dėl to pasikeitė aptiktų event'ų kiekis tame pačiame faile.
 // Atsarginis variantas index - senų .notes.json (be originalDistance) atveju.
 // Grąžina, kiek anotacijų pritaikyta.
+const NOTE_DIST_TOLERANCE_KM = 0.005;
+function findEventForAnnotation(sor, a) {
+    let ev = null;
+    if (typeof a.originalDistance === 'number') {
+        let bestDiff = NOTE_DIST_TOLERANCE_KM;
+        for (const e of sor.events) {
+            const diff = Math.abs(e.originalDistance - a.originalDistance);
+            if (diff <= bestDiff) { bestDiff = diff; ev = e; }
+        }
+    }
+    return ev || sor.events.find(e => e.index === a.index) || null;
+}
 function applyAnnotations(sor, annotations) {
-    const DIST_TOLERANCE_KM = 0.005;
     let applied = 0;
     (annotations || []).forEach(a => {
-        let ev = null;
-        if (typeof a.originalDistance === 'number') {
-            let bestDiff = DIST_TOLERANCE_KM;
-            for (const e of sor.events) {
-                const diff = Math.abs(e.originalDistance - a.originalDistance);
-                if (diff <= bestDiff) { bestDiff = diff; ev = e; }
-            }
-        }
-        if (!ev) ev = sor.events.find(e => e.index === a.index);
+        const ev = findEventForAnnotation(sor, a);
         if (ev) {
             if (a.overrideType) ev._overrideType = a.overrideType;
             if (a.comment) ev._userComment = a.comment;
@@ -187,6 +190,23 @@ function applyAnnotations(sor, annotations) {
         }
     });
     return applied;
+}
+
+// Eksportuojant NEperrašome, o papildome jau esamą failą: paliekame senas pastabas, kurių
+// dabartinė sesija nepakeitė. Išimtis: jei sesijoje pastabos buvo įkeltos (sor._notesLoaded) ir
+// jos event'as dabar išvalytas - tai sąmoningas pašalinimas, ją numetame. Pastabos, kurioms
+// nebėra event'o (pasikeitė aptikimas), visada paliekamos.
+function mergeAnnotations(sor, existing, current) {
+    const same = (a, b) => (typeof a.originalDistance === 'number' && typeof b.originalDistance === 'number')
+        ? Math.abs(a.originalDistance - b.originalDistance) <= NOTE_DIST_TOLERANCE_KM
+        : a.index === b.index;
+    const merged = [...current];
+    (existing || []).forEach(old => {
+        if (merged.some(c => same(c, old))) return;
+        if (sor._notesLoaded && findEventForAnnotation(sor, old)) return;
+        merged.push(old);
+    });
+    return merged.sort((a, b) => (a.originalDistance ?? 0) - (b.originalDistance ?? 0));
 }
 
 // Raktas: failo vardas + dydis (tas pats vardas skirtinguose aplankuose retai sutampa ir pagal dydį).
@@ -430,6 +450,7 @@ btnAnalyze.addEventListener('click', async () => {
                     if (sor && Array.isArray(data.annotations)) {
                         applyAnnotations(sor, data.annotations);
                         notesApplied.add(sor.file);
+                        sor._notesLoaded = true;
                     }
                 } catch (e) {
                     console.warn('Nepavyko pritaikyti pastabų failo ' + nf.name + ':', e.message);
@@ -439,7 +460,7 @@ btnAnalyze.addEventListener('click', async () => {
         let fromMemory = 0;
         parsed.filter(p => p.ok && !notesApplied.has(p.file)).forEach(sor => {
             const stored = loadStoredNotes(notesKey(sor.file));
-            if (stored && applyAnnotations(sor, stored.annotations)) fromMemory++;
+            if (stored && applyAnnotations(sor, stored.annotations)) { fromMemory++; sor._notesLoaded = true; }
         });
         if (fromMemory) toast('Pastabos pritaikytos iš naršyklės atminties: ' + fromMemory + ' fail.');
         state.diagnostics = diagnoseAll(ok);
@@ -488,11 +509,8 @@ btnNotes.addEventListener('click', async () => {
                 if (e._userComment) a.comment = e._userComment;
                 return a;
             });
-        if (!annotations.length) {
-            // Visos pastabos pašalintos - išvalome ir naršyklės atmintyje, kad senos neatsirastų vėl.
-            try { localStorage.removeItem(notesKey(sor.file)); } catch (e) { /* ignore */ }
-            return;
-        }
+        // Nėra ką įrašyti, nebent sesijoje įkeltos pastabos buvo visos išvalytos (tada failą reikia atnaujinti).
+        if (!annotations.length && !sor._notesLoaded) return;
         // sor.path yra '__picked__/' + relPath (žr. parser.js) - relPath yra
         // TAS PATS raktas, kurį collectDirFiles() naudojo state.fileDirHandles
         // žemėlapyje, tad iš jo galime rasti TIKSLŲ paaplankį, kuriame yra šis
@@ -505,6 +523,7 @@ btnNotes.addEventListener('click', async () => {
             // neturime, bet TURIME paties .sor failo rankeną - ją naudosime kaip
             // showSaveFilePicker "startIn" užuominą (žr. žemiau).
             startInHint: state.fileHandles.get(sor.file) || null,
+            sor,
             payload: { sourceFile: sor.file, exportedAt: new Date().toISOString(), annotations }
         });
     });
@@ -512,8 +531,28 @@ btnNotes.addEventListener('click', async () => {
         toast('Nėra jokių perrašymų ar pastabų eksportui', 'err');
         return;
     }
-    // Papildomai prisimename naršyklėje - kad kitą kartą atidarius vien .sor pastabos atsirastų pačios.
-    toExport.forEach(item => storeNotes(item.payload.sourceFile, item.payload));
+    // Paruošia galutinį turinį: dabartinės pastabos + jau esamo failo (iš disko; jei neįmanoma - iš
+    // naršyklės atminties) pastabos, kurių ši sesija nepakeitė. Taip pat įrašo į naršyklės atmintį,
+    // kad kitą kartą atidarius vien .sor pastabos atsirastų pačios.
+    const finalize = async (item, handle) => {
+        let existing = null;
+        if (handle) {
+            try {
+                const txt = await (await handle.getFile()).text();
+                if (txt.trim()) {
+                    const d = JSON.parse(txt);
+                    if (d && d.sourceFile === item.payload.sourceFile && Array.isArray(d.annotations)) existing = d.annotations;
+                }
+            } catch (e) { /* naujas arba neperskaitomas failas */ }
+        }
+        if (!existing) {
+            const stored = loadStoredNotes(notesKey(item.payload.sourceFile));
+            if (stored && Array.isArray(stored.annotations)) existing = stored.annotations;
+        }
+        item.payload.annotations = mergeAnnotations(item.sor, existing, item.payload.annotations);
+        storeNotes(item.payload.sourceFile, item.payload);
+        return JSON.stringify(item.payload, null, 2);
+    };
     // Pirmenybė: 1) tikslus paaplankis, kuriame yra šis .sor failas (jei
     // pasirinkta per "Aplankas" / showDirectoryPicker) - įrašoma TIESIOGIAI,
     // be jokio dialogo. 2) showSaveFilePicker (Chrome/Edge) - vartotojas pats
@@ -523,10 +562,10 @@ btnNotes.addEventListener('click', async () => {
     let savedCount = 0;
     let savedDirectly = 0;
     for (const item of toExport) {
-        const text = JSON.stringify(item.payload, null, 2);
         if (item.dirHandle) {
             try {
                 const fileHandle = await item.dirHandle.getFileHandle(item.filename, { create: true });
+                const text = await finalize(item, fileHandle);
                 const writable = await fileHandle.createWritable();
                 await writable.write(text);
                 await writable.close();
@@ -551,6 +590,7 @@ btnNotes.addEventListener('click', async () => {
                 const opts = { suggestedName: item.filename };
                 if (item.startInHint) opts.startIn = item.startInHint;
                 const handle = await window.showSaveFilePicker(opts);
+                const text = await finalize(item, handle);
                 const writable = await handle.createWritable();
                 await writable.write(text);
                 await writable.close();
@@ -561,6 +601,7 @@ btnNotes.addEventListener('click', async () => {
                 console.warn('showSaveFilePicker klaida, grįžtama prie standartinio atsisiuntimo:', e.message);
             }
         }
+        const text = await finalize(item, null);
         const blob = new Blob([text], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
